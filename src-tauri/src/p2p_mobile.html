@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#080817" />
+<title>Glide — Direct P2P WebRTC</title>
+<style>
+  :root {
+    --bg: #080817; --surface: rgba(24, 22, 56, 0.78); --border: rgba(165, 160, 255, 0.16);
+    --indigo: #6366f1; --violet: #8b5cf6; --purple: #a855f7;
+    --ok: #34d399; --warn: #fbbf24; --danger: #fb7185;
+    --text: #f5f3ff; --muted: #a5a3c9;
+    --grad: linear-gradient(135deg, #6366f1 0%, #8b5cf6 52%, #a855f7 100%);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background: radial-gradient(circle at 15% 5%, rgba(99,102,241,.28), transparent 55%),
+                radial-gradient(circle at 85% 95%, rgba(168,85,247,.24), transparent 55%), var(--bg);
+    color: var(--text); min-height: 100vh; padding: 18px 16px 40px;
+  }
+  .wrap { width: 100%; max-width: 520px; margin: 0 auto; }
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 38px; height: 38px; border-radius: 12px; background: var(--grad); display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 18px; }
+  h1 { margin: 0; font-size: 20px; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pill { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: rgba(52,211,153,.13); color: var(--ok); border: 1px solid rgba(52,211,153,.28); }
+  .pill.pending { background: rgba(251,191,36,.13); color: var(--warn); border-color: rgba(251,191,36,.3); }
+  .pill.denied { background: rgba(251,113,133,.13); color: var(--danger); border-color: rgba(251,113,133,.3); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 18px; margin-bottom: 14px; }
+  .center { text-align: center; padding: 26px 16px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0 0 12px; font-weight: 700; }
+  .drop-btn { width: 100%; border: 1.5px dashed rgba(139,92,246,.55); color: var(--text); border-radius: 16px; padding: 24px 16px; font-size: 15.5px; font-weight: 700; cursor: pointer; background: linear-gradient(135deg, rgba(99,102,241,.16), rgba(168,85,247,.12)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .btn { border: none; border-radius: 11px; padding: 10px 14px; font-size: 13.5px; font-weight: 700; color: #fff; background: var(--grad); cursor: pointer; white-space: nowrap; }
+  .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 13px; background: rgba(12,11,34,.65); border: 1px solid var(--border); margin-bottom: 8px; }
+  .item-name { font-size: 13.5px; font-weight: 600; word-break: break-word; }
+  .item-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .bar-bg { height: 10px; border-radius: 999px; background: rgba(165,160,255,.16); overflow: hidden; margin: 10px 0 8px; }
+  .bar-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--grad); transition: width .12s linear; }
+  .xfer-stats { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .xfer-stats b { color: var(--text); }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #14122e; color: #ddd6fe; border: 1px solid rgba(139,92,246,.5); padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; display: none; z-index: 50; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="brand"><div class="logo">G</div><h1>Glide P2P</h1></div>
+    <div id="statusPill" class="pill pending">Connecting P2P…</div>
+  </div>
+
+  <div id="pinCard" class="card center" style="display:none;">
+    <h2 style="margin:0 0 6px;font-size:18px;">Enter 6-Digit Pairing PIN</h2>
+    <p class="sub" style="margin:0 0 16px;">Direct P2P WebRTC • End-to-End Encrypted</p>
+    <div style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:300px;margin:0 auto;">
+      <input id="pinInput" type="tel" inputmode="numeric" maxlength="6" placeholder="000000"
+             style="width:100%;min-width:0;text-align:center;font-size:22px;font-weight:800;letter-spacing:.3em;padding:12px;border-radius:12px;border:1px solid var(--border);background:rgba(12,11,34,.85);color:var(--text);outline:none;" />
+      <button class="btn" id="pinBtn" style="width:100%;padding:12px;">Verify PIN</button>
+    </div>
+    <p id="pinErr" class="sub" style="color:var(--danger);margin:10px 0 0;display:none;"></p>
+  </div>
+
+  <div id="pendingCard" class="card center" style="display:none;">
+    <h2 style="margin:0 0 6px;font-size:18px;">Waiting for PC Approval</h2>
+    <p class="sub" style="margin:0;">Tap <b>Approve</b> on your Windows PC in Glide.</p>
+  </div>
+
+  <div id="closedCard" class="card center" style="display:none;">
+    <h2 style="margin:0 0 6px;font-size:18px;color:var(--danger);">P2P Session Closed</h2>
+    <p class="sub" style="margin:0;">Host PC disconnected or rejected this device.</p>
+  </div>
+
+  <div id="mainApp" style="display:none;">
+    <div id="xfer" class="card" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div style="min-width:0;"><div class="sub" id="xferDir">Sending P2P</div><div class="item-name" id="xferName">file</div></div>
+        <div id="xferPct" style="font-size:20px;font-weight:800;color:#c4b5fd;">0%</div>
+      </div>
+      <div class="bar-bg"><div id="barFill" class="bar-fill"></div></div>
+      <div class="xfer-stats">
+        <span><b id="xferSpeed">0 B/s</b> speed</span>
+        <span id="xferBytes">0 / 0</span>
+        <span>ETA <b id="xferEta">--</b></span>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button class="btn" id="pauseBtn" style="flex:1;">⏸ Pause</button>
+        <button class="btn" id="cancelBtn" style="background:rgba(251,113,133,.18);color:var(--danger);border:1px solid rgba(251,113,133,.35);">✕ Cancel</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Direct P2P Send to PC</div>
+      <input id="fileInput" type="file" multiple style="display:none;" />
+      <button class="drop-btn" id="pickBtn">
+        <span>+ Add Photos, Songs, PDFs or Files</span>
+        <span class="sub">Direct WebRTC DataChannel • Full Native Speed</span>
+      </button>
+      <div id="queueWrap" style="display:none;margin-top:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span class="sub" id="queueSummary" style="font-weight:700;color:var(--text);">0 files</span>
+          <button class="btn" id="clearQueueBtn" style="padding:5px 10px;font-size:11.5px;background:rgba(251,113,133,.16);color:var(--danger);">Clear</button>
+        </div>
+        <div id="queueList" style="max-height:190px;overflow-y:auto;margin-bottom:10px;"></div>
+        <button class="btn" id="sendQueueBtn" style="width:100%;padding:12px;">Send Files</button>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div class="section-title" style="margin:0;">Files from PC</div>
+        <button class="btn" id="dlAllBtn" style="display:none;padding:6px 11px;font-size:12px;">Download All</button>
+      </div>
+      <div id="outgoingList"><p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Quick Text &amp; Links</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <input id="textInput" type="text" placeholder="Paste a link or note to send to PC…"
+               style="flex:1;min-width:0;height:42px;background:rgba(12,11,34,.8);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:0 12px;font-family:inherit;font-size:13.5px;outline:none;" />
+        <button class="btn" id="sendTextBtn" style="height:42px;padding:0 16px;">Send</button>
+      </div>
+      <div id="textList"><p class="sub" style="margin:0;">No text clips yet.</p></div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:12px;padding:14px 16px;background:rgba(99,102,241,.12);border-color:rgba(139,92,246,.32);">
+      <div style="font-size:20px;">🔐</div>
+      <div style="min-width:0;">
+        <b style="font-size:13px;display:block;">End-to-End Encrypted (Direct P2P)</b>
+        <div class="sub">Compare this safety code with your PC</div>
+        <div id="safetyCode" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#c4b5fd;letter-spacing:.05em;margin-top:4px;word-spacing:4px;">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="doneModal" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(5,4,18,.75);place-items:center;padding:20px;">
+  <div class="card center" style="max-width:340px;width:100%;margin:0;border-color:rgba(52,211,153,.45);">
+    <h2 style="margin:0 0 6px;font-size:18px;color:var(--ok);">✓ Upload Finished!</h2>
+    <p id="doneMsg" class="sub" style="margin:0 0 16px;"></p>
+    <button class="btn" id="doneOkBtn" style="width:100%;">OK</button>
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div class="section-title" style="margin:0;">Files from PC</div>
+        <button class="btn" id="dlAllBtn" style="display:none;padding:6px 11px;font-size:12px;">Download All</button>
+      </div>
+      <div id="outgoingList"><p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Quick Text &amp; Links</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <input id="textInput" type="text" placeholder="Paste a link or note to send to PC…"
+               style="flex:1;min-width:0;height:42px;background:rgba(12,11,34,.8);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:0 12px;font-family:inherit;font-size:13.5px;outline:none;" />
+        <button class="btn" id="sendTextBtn" style="height:42px;padding:0 16px;">Send</button>
+      </div>
+      <div id="textList"><p class="sub" style="margin:0;">No text clips yet.</p></div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:12px;padding:14px 16px;background:rgba(99,102,241,.12);border-color:rgba(139,92,246,.32);">
+      <div style="font-size:20px;">🔐</div>
+      <div style="min-width:0;">
+        <b style="font-size:13px;display:block;">End-to-End Encrypted (Direct P2P)</b>
+        <div class="sub">Compare this safety code with your PC</div>
+        <div id="safetyCode" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#c4b5fd;letter-spacing:.05em;margin-top:4px;word-spacing:4px;">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>/*__NACL__*/</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+  var roomId = hash.get("r") || "";
+  var keyB64 = hash.get("k") || "";
+  var CH = 64 * 1024; // 64 KB WebRTC DataChannel frames (zero stall, max speed)
+  var KEY = null, conn = null, busy = false, paused = false, cancelled = false, queued = [];
+  var enc = new TextEncoder(), dec = new TextDecoder();
+
+  function b64u(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function fmtSize(b) { if (b < 1024) return b + " B"; if (b < 1048576) return (b / 1024).toFixed(1) + " KB"; if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB"; return (b / 1073741824).toFixed(2) + " GB"; }
+  function setPill(t, c) { $("statusPill").textContent = t; $("statusPill").className = "pill " + c; }
+  function toast(m) { var t = $("toast"); t.textContent = m; t.style.display = "block"; setTimeout(function () { t.style.display = "none"; }, 2500); }
+  function openBox(bytes) { if (bytes.length < 40) return null; return nacl.secretbox.open(bytes.subarray(24), bytes.subarray(0, 24), KEY); }
+  function seal(bytes) { var n = nacl.randomBytes(24), box = nacl.secretbox(bytes, n, KEY), out = new Uint8Array(24 + box.length); out.set(n, 0); out.set(box, 24); return out; }
+
+  if (!roomId || !keyB64) { $("closedCard").style.display = "block"; setPill("Invalid QR", "denied"); return; }
+  KEY = b64u(keyB64);
+  (function showSafety() {
+    var d = nacl.hash(KEY), dv = new DataView(d.buffer, d.byteOffset, d.byteLength), parts = [];
+    for (var g = 0; g < 6; g++) parts.push(String(dv.getUint32(g * 4, false) % 100000).padStart(5, "0"));
+    $("safetyCode").textContent = parts.join(" ");
+  })();
+
+  var lastPing = Date.now(), isClosed = false;
+  function closeP2P() {
+    if (isClosed) return;
+    isClosed = true; KEY = null;
+    $("pinCard").style.display = "none"; $("pendingCard").style.display = "none"; $("mainApp").style.display = "none"; $("closedCard").style.display = "block";
+    setPill("Disconnected • E2E Off", "denied");
+  }
+  setInterval(function () {
+    if (!isClosed && !busy && document.visibilityState === "visible" && conn && Date.now() - lastPing > 9000) {
+      closeP2P();
+    }
+  }, 3000);
+
+  var peer = new Peer(undefined, {
+    config: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }] }
+  });
+
+  var dlState = null, latestOutgoing = [];
+  function renderOutgoing(files) {
+    latestOutgoing = files || [];
+    var el = $("outgoingList"), allBtn = $("dlAllBtn");
+    if (allBtn) allBtn.style.display = latestOutgoing.length > 1 ? "inline-block" : "none";
+    if (!latestOutgoing.length) { el.innerHTML = '<p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p>'; return; }
+    el.innerHTML = latestOutgoing.map(function (f) {
+      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + f.filename +
+        '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn dl" data-id="' + f.id + '">Download</button></div>';
+    }).join("");
+  }
+
+  peer.on("open", function () {
+    conn = peer.connect(roomId, { reliable: true, serialization: "raw" });
+    conn.on("open", function () {
+      lastPing = Date.now();
+      setPill("P2P Connected • PIN Required", "pending");
+      $("pinCard").style.display = "block";
+      if (conn.peerConnection) {
+        conn.peerConnection.oniceconnectionstatechange = function () {
+          var st = conn.peerConnection.iceConnectionState;
+          if (st === "disconnected" || st === "failed" || st === "closed") closeP2P();
+        };
+      }
+    });
+    conn.on("data", function (raw) {
+      lastPing = Date.now();
+      var bytes = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : null;
+      if (bytes && bytes[0] === 0x7b) {
+        try {
+          var msg = JSON.parse(dec.decode(bytes));
+          if (msg.type === "ping") return;
+          if (msg.type === "host_shutdown") { closeP2P(); return; }
+          if (msg.type === "pin_ok") { $("pinCard").style.display = "none"; $("pendingCard").style.display = "block"; setPill("Awaiting PC Approval", "pending"); return; }
+          if (msg.type === "pin_bad") { $("pinErr").textContent = "Incorrect 6-digit PIN"; $("pinErr").style.display = "block"; return; }
+          if (msg.type === "approved") { $("pendingCard").style.display = "none"; $("mainApp").style.display = "block"; setPill("Direct P2P • Encrypted", ""); return; }
+          if (msg.type === "file_saved") { if (window.__onFileSaved) window.__onFileSaved(msg.id); return; }
+          if (msg.type === "outgoing_list") { renderOutgoing(msg.files || []); return; }
+          if (msg.type === "text_clip") { addTextItem(msg.text, msg.sender || "Windows PC"); return; }
+          if (msg.type === "dl_start") {
+            dlState = { id: msg.id, name: msg.name, size: msg.size, done: 0, parts: [], t0: performance.now() };
+            $("xferDir").textContent = "Receiving P2P"; $("xferName").textContent = msg.name; $("xfer").style.display = "block";
+            return;
+          }
+          if (msg.type === "dl_end" && dlState) {
+            var blob = new Blob(dlState.parts, { type: "application/octet-stream" });
+            var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = dlState.name;
+            document.body.appendChild(a); a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+            toast("Downloaded " + dlState.name + " ✓");
+            dlState = null; $("xfer").style.display = "none";
+            return;
+          }
+          if (msg.type === "denied") { closeP2P(); return; }
+        } catch (e) {}
+      }
+      if (bytes && dlState && KEY) {
+        var pt = openBox(bytes);
+        if (!pt) return;
+        dlState.parts.push(pt); dlState.done += pt.length;
+        var dt = Math.max(0.1, (performance.now() - dlState.t0) / 1000), sp = dlState.done / dt;
+        var pct = dlState.size ? Math.min(100, (dlState.done / dlState.size) * 100) : 100;
+        $("barFill").style.width = pct + "%"; $("xferPct").textContent = Math.floor(pct) + "%";
+        $("xferSpeed").textContent = fmtSize(sp) + "/s";
+        $("xferBytes").textContent = fmtSize(dlState.done) + " / " + fmtSize(dlState.size);
+        $("xferEta").textContent = sp > 0 ? Math.ceil((dlState.size - dlState.done) / sp) + "s" : "--";
+      }
+    });
+    conn.on("close", closeP2P);
+  });
+
+  $("outgoingList").addEventListener("click", function (e) {
+    var b = e.target.closest(".dl");
+    if (b && conn && !busy && !dlState) conn.send(enc.encode(JSON.stringify({ type: "download_req", id: b.getAttribute("data-id") })));
+  });
+  $("dlAllBtn").addEventListener("click", function () {
+    if (!conn || busy || dlState || !latestOutgoing.length) return;
+    conn.send(enc.encode(JSON.stringify({ type: "download_req", id: latestOutgoing[0].id })));
+  });
+
+  function addTextItem(txt, sender) {
+    var el = $("textList");
+    if (el.querySelector("p")) el.innerHTML = "";
+    var div = document.createElement("div");
+    div.className = "item";
+    var safeMatch = /^https:\/\/[^\s]+$/i.test(txt.trim()) && !/(\.exe|\.apk|\.bat|\.msi|@|xn--)/i.test(txt);
+    var openHtml = safeMatch ? '<a class="btn" href="' + txt.trim() + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;padding:6px 10px;font-size:12px;">Open</a>' : "";
+    div.innerHTML = '<div style="min-width:0;flex:1;"><div class="item-name"></div><div class="item-meta"></div></div>' + openHtml;
+    div.querySelector(".item-name").textContent = txt;
+    div.querySelector(".item-meta").textContent = "From " + sender;
+    el.prepend(div);
+  }
+  $("sendTextBtn").addEventListener("click", function () {
+    var inp = $("textInput"), t = (inp.value || "").trim();
+    if (!t || !conn) return;
+    conn.send(enc.encode(JSON.stringify({ type: "text_clip", text: t })));
+    addTextItem(t, "This Phone");
+    inp.value = "";
+    toast("Sent to PC (encrypted)");
+  });
+
+  $("pinBtn").addEventListener("click", function () {
+    var pin = ($("pinInput").value || "").trim();
+    $("pinErr").style.display = "none";
+    if (pin.length !== 6) { $("pinErr").textContent = "Enter all 6 digits"; $("pinErr").style.display = "block"; return; }
+    var ua = navigator.userAgent.toLowerCase();
+    var dev = ua.indexOf("iphone") !== -1 ? "iPhone" : ua.indexOf("android") !== -1 ? "Android Phone" : "Mobile Browser";
+    conn.send(enc.encode(JSON.stringify({ type: "pin", pin: pin, name: dev })));
+  });
+
+  function renderQueue() {
+    if (!queued.length) { $("queueWrap").style.display = "none"; return; }
+    $("queueWrap").style.display = "block";
+    var tot = queued.reduce(function (a, f) { return a + f.size; }, 0);
+    $("queueSummary").textContent = queued.length + " file(s) • " + fmtSize(tot);
+    $("sendQueueBtn").textContent = "Send " + queued.length + " File(s) (" + fmtSize(tot) + ")";
+    $("queueList").innerHTML = queued.map(function (f, i) {
+      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + f.name + '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn rmq" data-i="' + i + '" style="padding:5px 9px;background:rgba(251,113,133,.16);color:var(--danger);">✕</button></div>';
+    }).join("");
+  }
+
+  $("pickBtn").addEventListener("click", function () { if (!busy) $("fileInput").click(); });
+  $("fileInput").addEventListener("change", function (e) {
+    var list = Array.prototype.slice.call(e.target.files || []); e.target.value = "";
+    list.forEach(function (f) { queued.push(f); }); renderQueue();
+  });
+  $("queueList").addEventListener("click", function (e) {
+    var b = e.target.closest(".rmq"); if (b && !busy) { queued.splice(+b.getAttribute("data-i"), 1); renderQueue(); }
+  });
+  $("clearQueueBtn").addEventListener("click", function () { if (!busy) { queued = []; renderQueue(); } });
+  $("pauseBtn").addEventListener("click", function () { paused = !paused; $("pauseBtn").textContent = paused ? "▶ Resume" : "⏸ Pause"; });
+  $("cancelBtn").addEventListener("click", function () { cancelled = true; paused = false; });
+  $("doneOkBtn").addEventListener("click", function () { $("doneModal").style.display = "none"; });
+
+  $("sendQueueBtn").addEventListener("click", async function () {
+    if (busy || !queued.length || !conn) return;
+    var batch = queued.slice(); queued = []; renderQueue();
+    busy = true; paused = false; cancelled = false;
+    var total = batch.reduce(function (a, f) { return a + f.size; }, 0), done = 0, t0 = performance.now();
+    $("xfer").style.display = "block";
+    try {
+      for (var i = 0; i < batch.length; i++) {
+        var f = batch[i], fid = String(Date.now()) + "_" + i;
+        $("xferName").textContent = f.name;
+        conn.send(enc.encode(JSON.stringify({ type: "file_start", id: fid, name: f.name, size: f.size })));
+        var dc = conn.dataChannel;
+        for (var off = 0; off < f.size; off += CH) {
+          while (paused && !cancelled) await new Promise(function (r) { setTimeout(r, 120); });
+          if (cancelled) { conn.send(enc.encode(JSON.stringify({ type: "file_abort", id: fid }))); throw new Error("CANCEL"); }
+          while (dc && dc.bufferedAmount > 4 * 1024 * 1024) await new Promise(function (r) { setTimeout(r, 20); });
+          var slice = new Uint8Array(await f.slice(off, Math.min(f.size, off + CH)).arrayBuffer());
+          conn.send(seal(slice));
+          done += slice.length;
+          var dt = Math.max(0.1, (performance.now() - t0) / 1000), sp = done / dt;
+          var pct = total ? Math.min(100, (done / total) * 100) : 100;
+          $("barFill").style.width = pct + "%";
+          $("xferPct").textContent = Math.floor(pct) + "%";
+          $("xferSpeed").textContent = fmtSize(sp) + "/s";
+          $("xferBytes").textContent = fmtSize(done) + " / " + fmtSize(total);
+          $("xferEta").textContent = sp > 0 ? Math.ceil((total - done) / sp) + "s" : "--";
+        }
+        var savedPromise = new Promise(function (resolve) {
+          window.__onFileSaved = function (sid) { if (sid === fid) resolve(); };
+        });
+        conn.send(enc.encode(JSON.stringify({ type: "file_end", id: fid })));
+        $("xferDir").textContent = "Finalizing on PC…";
+        await savedPromise;
+      }
+      $("doneMsg").textContent = batch.length + " file(s) transferred via Direct P2P WebRTC!";
+      $("doneModal").style.display = "grid";
+    } catch (e) {
+      toast(e.message === "CANCEL" ? "Cancelled" : "Transfer error");
+    }
+    $("xfer").style.display = "none"; busy = false;
+  });
+})();
+</script>
+</body>
+</html>

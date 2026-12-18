@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Glide",
+  "version": "1.0.0",
+  "identifier": "app.glide.transfer",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Glide",
+        "width": 1000,
+        "height": 680,
+        "minWidth": 840,
+        "minHeight": 580,
+        "resizable": true,
+        "center": true,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#07090F"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2RjIwMTFCNUI2M0ZGRjYKUldUMi8yTmJHd0h5Rm84ZVdWNElJYzlWZUdBZGxsazAwZEZMVHlaSEl0eTAyVGt0TlU1dHdUeXYK",
+      "endpoints": [
+        "https://github.com/Vorpilo/glide/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

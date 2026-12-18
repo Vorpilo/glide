@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#0b0a1f" />
+<title>Glide</title>
+<style>
+  :root {
+    --bg: #080817;
+    --surface: rgba(24, 22, 56, 0.66);
+    --border: rgba(165, 160, 255, 0.16);
+    --indigo: #6366f1;
+    --violet: #8b5cf6;
+    --purple: #a855f7;
+    --pink: #d946ef;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #fb7185;
+    --text: #f5f3ff;
+    --muted: #a5a3c9;
+    --grad: linear-gradient(135deg, #6366f1 0%, #8b5cf6 52%, #a855f7 100%);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; padding: 18px 16px 40px; overflow-x: hidden;
+  }
+  /* animated aurora */
+  .aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; will-change: transform; }
+  .b1 { width: 340px; height: 340px; background: #6366f1; top: -90px; left: -80px; animation: drift1 16s ease-in-out infinite alternate; }
+  .b2 { width: 300px; height: 300px; background: #a855f7; bottom: -70px; right: -90px; animation: drift2 19s ease-in-out infinite alternate; }
+  .b3 { width: 220px; height: 220px; background: #d946ef; top: 42%; left: 52%; opacity: .28; animation: drift3 23s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { transform: translate(120px, 160px) scale(1.2); } }
+  @keyframes drift2 { to { transform: translate(-130px, -150px) scale(1.15); } }
+  @keyframes drift3 { to { transform: translate(-150px, 90px) scale(.8); } }
+
+  .wrap { width: 100%; max-width: 540px; margin: 0 auto; animation: rise .5s cubic-bezier(.22,1,.36,1); }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px; background: var(--grad);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 18px;
+    box-shadow: 0 0 26px rgba(139, 92, 246, .55); position: relative;
+  }
+  .logo::after { content: ""; position: absolute; inset: -5px; border-radius: 16px; border: 1.5px solid rgba(168, 85, 247, .5); animation: ping 2.4s ease-out infinite; }
+  @keyframes ping { from { transform: scale(.85); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -.02em;
+       background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pill { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+          background: rgba(52, 211, 153, .13); color: var(--ok); border: 1px solid rgba(52, 211, 153, .28); }
+  .pill.pending { background: rgba(251, 191, 36, .13); color: var(--warn); border-color: rgba(251, 191, 36, .3); }
+  .pill.denied { background: rgba(251, 113, 133, .13); color: var(--danger); border-color: rgba(251, 113, 133, .3); }
+
+  .card { background: var(--surface); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+          border: 1px solid var(--border); border-radius: 20px; padding: 18px; margin-bottom: 14px; }
+  .center { text-align: center; padding: 28px 16px; }
+  .pulse { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 50%; display: grid; place-items: center;
+           font-size: 26px; background: rgba(139, 92, 246, .2); border: 2px solid var(--violet);
+           animation: pulse 1.8s infinite ease-out; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(139, 92, 246, .55); } 100% { box-shadow: 0 0 0 28px rgba(139, 92, 246, 0); } }
+  .sub { font-size: 12px; color: var(--muted); }
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0 0 12px; font-weight: 700; }
+
+  .drop-btn {
+    width: 100%; border: 1.5px dashed rgba(139, 92, 246, .55); color: var(--text); border-radius: 16px;
+    padding: 26px 16px; font-size: 16px; font-weight: 700; cursor: pointer;
+    background: linear-gradient(135deg, rgba(99, 102, 241, .16), rgba(168, 85, 247, .12));
+    display: flex; flex-direction: column; align-items: center; gap: 6px; transition: transform .15s;
+  }
+  .drop-btn:active { transform: scale(.985); }
+
+  /* transfer progress */
+  .xfer { display: none; }
+  .xfer.show { display: block; animation: rise .3s ease; }
+  .xfer-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .xfer-name { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xfer-pct { font-size: 20px; font-weight: 800; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .bar-bg { height: 10px; border-radius: 999px; background: rgba(165, 160, 255, .16); overflow: hidden; margin: 10px 0 8px; }
+  .bar-fill { height: 100%; width: 0%; border-radius: 999px; position: relative; overflow: hidden;
+              background: linear-gradient(90deg, #6366f1, #8b5cf6, #a855f7, #d946ef); background-size: 200% 100%;
+              animation: flow 2.2s linear infinite; transition: width .18s linear; }
+  .bar-fill::after { content: ""; position: absolute; inset: 0;
+                     background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.45) 50%, transparent 70%);
+                     transform: translateX(-100%); animation: shimmer 1.4s ease-in-out infinite; }
+  @keyframes flow { to { background-position: -200% 0; } }
+  @keyframes shimmer { to { transform: translateX(100%); } }
+  .xfer-stats { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .xfer-stats b { color: var(--text); }
+
+  .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-radius: 14px;
+          background: rgba(12, 11, 34, .6); border: 1px solid var(--border); margin-bottom: 8px; }
+  .item-name { font-size: 14px; font-weight: 600; word-break: break-word; user-select: text; }
+  .item-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .btn { border: none; border-radius: 11px; padding: 9px 14px; font-size: 13px; font-weight: 700; color: #fff; background: var(--grad);
+         cursor: pointer; white-space: nowrap; box-shadow: 0 6px 18px rgba(124, 58, 237, .35); }
+  .btn:active { transform: scale(.96); }
+  .btn[disabled] { opacity: .5; }
+  .text-row { display: flex; gap: 8px; }
+  textarea { flex: 1; background: rgba(12, 11, 34, .75); color: var(--text); border: 1px solid var(--border);
+             border-radius: 12px; padding: 10px 12px; font-family: inherit; font-size: 14px; resize: none; min-height: 44px; outline: none; }
+  textarea:focus { border-color: var(--violet); }
+
+  .e2e { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px;
+         background: rgba(99, 102, 241, .1); border: 1px solid rgba(139, 92, 246, .3); }
+  .e2e-ico { font-size: 20px; }
+  .e2e b { font-size: 12.5px; display: block; }
+  .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; letter-spacing: .06em; color: #c4b5fd; word-spacing: 4px; margin-top: 2px; user-select: text; }
+
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #14122e; color: #ddd6fe;
+           border: 1px solid rgba(139, 92, 246, .5); padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+           display: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 50; max-width: 92vw; text-align: center; }
+</style>
+</head>
+<body>
+<div class="aurora"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+<div class="wrap">
+  <div class="header">
+    <div class="brand"><div class="logo">G</div><h1>Glide</h1></div>
+    <div id="statusPill" class="pill pending">Connecting…</div>
+  </div>
+
+  <div id="nokeyCard" class="card center" style="display:none;">
+    <div class="pulse">🔑</div>
+    <h2 style="margin:0 0 6px;font-size:18px;">Secure key missing</h2>
+    <p class="sub" style="margin:0;">Glide uses end-to-end encryption. Please <b>scan the QR code on your PC again</b> with your camera — the key is inside the QR code.</p>
+  </div>
+
+  <div id="pinCard" class="card center" style="display:none;">
+    <div class="pulse">🔢</div>
+    <h2 style="margin:0 0 6px;font-size:18px;">Enter 6-Digit Pairing PIN</h2>
+    <p class="sub" style="margin:0 0 16px;">Ask the host PC for the 6-digit PIN shown in Glide. Protected against forwarded links.</p>
+    <div style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:300px;margin:0 auto;">
+      <input id="pinInput" type="tel" inputmode="numeric" maxlength="6" placeholder="000000"
+             style="width:100%;min-width:0;text-align:center;font-size:22px;font-weight:800;letter-spacing:.3em;padding:12px;border-radius:12px;border:1px solid var(--border);background:rgba(12,11,34,.85);color:var(--text);outline:none;" />
+      <button class="btn" id="pinBtn" style="width:100%;padding:12px 16px;font-size:15px;">Verify PIN</button>
+    </div>
+    <p id="pinErr" class="sub" style="color:var(--danger);margin:10px 0 0;display:none;"></p>
+  </div>
+
+  <div id="pendingCard" class="card center" style="display:none;">
+    <div class="pulse">🔒</div>
+    <h2 style="margin:0 0 6px;font-size:18px;">Waiting for PC approval</h2>
+    <p class="sub" style="margin:0;">Tap <b>Approve</b> on your Windows PC in Glide to unlock transfers.</p>
+  </div>
+
+  <div id="closedCard" class="card center" style="display:none;">
+    <div class="pulse" style="border-color:var(--danger);background:rgba(251,113,133,.15);">🔒</div>
+    <h2 style="margin:0 0 6px;font-size:18px;color:var(--danger);">Encryption Closed</h2>
+    <p class="sub" style="margin:0;">The host PC exited Glide or rotated the key. Your encryption key has been wiped from this browser for safety.</p>
+  </div>
+
+  <div id="deniedCard" class="card center" style="display:none;">
+    <h2 style="margin:0 0 6px;font-size:18px;color:var(--danger);">Connection denied</h2>
+    <p class="sub" style="margin:0;">This device was blocked on the host PC.</p>
+  </div>
+
+  <div id="mainApp" style="display:none;">
+    <div id="xfer" class="card xfer">
+      <div class="xfer-top">
+        <div style="min-width:0;">
+          <div class="sub" id="xferDir">Sending</div>
+          <div class="xfer-name" id="xferName">file</div>
+        </div>
+        <div class="xfer-pct" id="xferPct">0%</div>
+      </div>
+      <div class="bar-bg"><div id="barFill" class="bar-fill"></div></div>
+      <div class="xfer-stats">
+        <span><b id="xferSpeed">0 B/s</b> speed</span>
+        <span id="xferBytes">0 / 0</span>
+        <span>ETA <b id="xferEta">--</b></span>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button class="btn" id="pauseBtn" style="flex:1;padding:9px 12px;font-size:13px;">⏸ Pause</button>
+        <button class="btn" id="cancelBtn" style="padding:9px 14px;font-size:13px;background:rgba(251,113,133,.18);color:var(--danger);box-shadow:none;border:1px solid rgba(251,113,133,.35);">✕ Cancel</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Send to Windows PC</div>
+      <input id="fileInput" type="file" multiple style="display:none;" />
+      <button class="drop-btn" id="pickBtn">
+        <span>+ Add Photos, Songs, PDFs or Files</span>
+        <span class="sub">Pick one or many — tap again to add more before sending</span>
+      </button>
+      <div id="queueWrap" style="display:none;margin-top:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span class="sub" id="queueSummary" style="font-weight:700;color:var(--text);">0 files ready</span>
+          <button class="btn" id="clearQueueBtn" style="padding:5px 10px;font-size:11.5px;background:rgba(251,113,133,.16);color:var(--danger);box-shadow:none;">Clear</button>
+        </div>
+        <div id="queueList" style="max-height:190px;overflow-y:auto;margin-bottom:10px;"></div>
+        <button class="btn" id="sendQueueBtn" style="width:100%;padding:12px 16px;font-size:14.5px;">Send Files</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div class="section-title" style="margin:0;">Files from PC</div>
+        <button class="btn" id="dlAllBtn" style="display:none;padding:6px 11px;font-size:12px;">Download All</button>
+      </div>
+      <div id="outgoingList"><p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Quick text &amp; links</div>
+      <div class="text-row" style="margin-bottom:12px;">
+        <textarea id="textInput" rows="1" placeholder="Paste a link or note to send to PC…"></textarea>
+        <button class="btn" id="sendTextBtn">Send</button>
+      </div>
+      <div id="textList"></div>
+    </div>
+
+    <div class="e2e">
+      <div class="e2e-ico">🔐</div>
+      <div>
+        <b>End-to-end encrypted</b>
+        <div class="sub">Compare this safety code with the one on your PC</div>
+        <div class="code" id="safety">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="doneModal" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(5,4,18,.72);backdrop-filter:blur(6px);place-items:center;padding:20px;">
+  <div class="card center" style="max-width:340px;width:100%;margin:0;border-color:rgba(52,211,153,.45);">
+    <div style="width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:rgba(52,211,153,.16);border:2px solid var(--ok);display:grid;place-items:center;font-size:26px;color:var(--ok);">✓</div>
+    <h2 style="margin:0 0 6px;font-size:18px;color:var(--ok);">Upload Finished!</h2>
+    <p id="doneMsg" class="sub" style="margin:0 0 16px;">Your files were encrypted and saved to your PC.</p>
+    <button class="btn" id="doneOkBtn" style="width:100%;padding:11px;">OK</button>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>/*__NACL__*/</script>
+<script>
+(function () {
+  "use strict";
+  // Adaptive chunk size: 256 KB on Mobile tunnel (no 4G timeouts), 1 MB on direct Wi-Fi LAN
+  var isMobileTunnel = location.hostname !== "localhost" && !/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(location.hostname);
+  var CH = isMobileTunnel ? (256 * 1024) : (1024 * 1024);
+  var token = new URLSearchParams(location.search).get("t") || "";
+  var qs = "?t=" + encodeURIComponent(token);
+  var KEY = null;
+  var enc = new TextEncoder(), dec = new TextDecoder();
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ------------------------------------------------------------ key handling
+  function b64uToBytes(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  (function initKey() {
+    var m = location.hash.match(/k=([A-Za-z0-9_-]+)/);
+    var k = m ? m[1] : sessionStorage.getItem("glide_k");
+    if (k) {
+      try {
+        var b = b64uToBytes(k);
+        if (b.length === 32) { KEY = b; sessionStorage.setItem("glide_k", k); }
+      } catch (e) {}
+    }
+    // the key must not linger in the address bar / history
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  })();
+
+  function seal(bytes) {
+    var nonce = nacl.randomBytes(24);
+    var box = nacl.secretbox(bytes, nonce, KEY);
+    var out = new Uint8Array(24 + box.length);
+    out.set(nonce, 0); out.set(box, 24);
+    return out;
+  }
+  function open(bytes) {
+    if (bytes.length < 40) return null;
+    return nacl.secretbox.open(bytes.subarray(24), bytes.subarray(0, 24), KEY);
+  }
+  function sealJson(o) { return seal(enc.encode(JSON.stringify(o))); }
+  function openJson(buf) {
+    var pt = open(new Uint8Array(buf));
+    if (!pt) throw new Error("decrypt");
+    return JSON.parse(dec.decode(pt));
+  }
+
+  function safetyCode() {
+    var d = nacl.hash(KEY), dv = new DataView(d.buffer, d.byteOffset, d.byteLength), parts = [];
+    for (var g = 0; g < 6; g++) parts.push(String(dv.getUint32(g * 4, false) % 100000).padStart(5, "0"));
+    return parts.join(" ");
+  }
+
+  // ------------------------------------------------------------ helpers
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); }
+  function fmtSize(b) {
+    if (b < 1024) return b + " B";
+    if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB";
+    return (b / 1073741824).toFixed(2) + " GB";
+  }
+  function fmtEta(s) {
+    if (!isFinite(s) || s < 0) return "--";
+    if (s < 60) return Math.ceil(s) + "s";
+    return Math.floor(s / 60) + "m " + Math.ceil(s % 60) + "s";
+  }
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.style.display = "block";
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.display = "none"; }, 2800);
+  }
+  function copyText(txt) {
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast("Copied"); } catch (e) { toast("Press and hold the text to copy"); }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(function () { toast("Copied"); }, fallback);
+    else fallback();
+  }
+
+  // ------------------------------------------------------------ progress
+  var P = null;
+  function progStart(dir, name, total) {
+    var now = performance.now();
+    P = { total: total, done: 0, last_t: now, last_b: 0, speed: 0 };
+    $("xferDir").textContent = dir;
+    $("xferName").textContent = name;
+    $("xfer").classList.add("show");
+    progRender();
+  }
+  function progAdd(n) {
+    if (!P) return;
+    P.done += n;
+    var now = performance.now(), dt = (now - P.last_t) / 1000;
+    if (dt >= 0.25) {
+      var inst = (P.done - P.last_b) / dt;
+      P.speed = P.speed ? 0.6 * P.speed + 0.4 * inst : inst;
+      P.last_t = now; P.last_b = P.done;
+    }
+    progRender();
+  }
+  function progName(name) { $("xferName").textContent = name; }
+  function progRender() {
+    var pct = P.total ? Math.min(100, (P.done / P.total) * 100) : 100;
+    $("barFill").style.width = pct + "%";
+    $("xferPct").textContent = Math.floor(pct) + "%";
+    $("xferSpeed").textContent = fmtSize(P.speed) + "/s";
+    $("xferBytes").textContent = fmtSize(P.done) + " / " + fmtSize(P.total);
+    $("xferEta").textContent = P.speed > 0 ? fmtEta((P.total - P.done) / P.speed) : "--";
+  }
+  function progEnd(delay) {
+    setTimeout(function () { $("xfer").classList.remove("show"); P = null; }, delay);
+  }
+
+  // ------------------------------------------------------------ status
+  var busy = false;
+  async function fetchWithRetry(url, opts, label) {
+    var delays = [600, 1200, 2000, 3500, 5000, 7000];
+    for (var attempt = 0; attempt <= delays.length; attempt++) {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 12000);
+      try {
+        var reqOpts = Object.assign({}, opts || {}, { signal: ctrl.signal });
+        var r = await fetch(url, reqOpts);
+        clearTimeout(timer);
+        if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) {
+          return r;
+        }
+        if (attempt === delays.length) return r;
+      } catch (e) {
+        clearTimeout(timer);
+        if (attempt === delays.length) throw e;
+      }
+      $("xferDir").textContent = (label || "Transfer") + " • Reconnecting (" + (attempt + 1) + "/" + delays.length + ")…";
+      setPill("Reconnecting…", "pending");
+      if (P) { P.last_t = performance.now(); P.last_b = P.done; }
+      await new Promise(function (res) { setTimeout(res, delays[attempt]); });
+    }
+  }
+
+  var statusFails = 0;
+  async function refreshStatus() {
+    if (!KEY || busy || closed) return;
+    var res;
+    try {
+      res = await fetch("/api/status" + qs);
+      statusFails = 0;
+    } catch (e) {
+      // Only count failures while the tab is visible (never while Android file picker is open)
+      if (document.visibilityState === "visible") {
+        statusFails++;
+        if (statusFails >= 3) {
+          lockSessionClosed();
+          return;
+        }
+      }
+      setPill("Reconnecting…", "pending");
+      return;
+    }
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) setPill("Session expired", "denied");
+      else setPill("Reconnecting…", "pending");
+      return;
+    }
+    try {
+      var data = openJson(await res.arrayBuffer());
+      $("pinCard").style.display = data.status === "pin_required" ? "block" : "none";
+      $("pendingCard").style.display = data.status === "pending" ? "block" : "none";
+      $("deniedCard").style.display = data.status === "denied" ? "block" : "none";
+      $("mainApp").style.display = data.status === "approved" ? "block" : "none";
+      if (data.status === "approved") {
+        setPill("Encrypted • Approved", "");
+        if (!busy) renderOutgoing(data.outgoing_files || []);
+        renderTexts(data.text_clips || []);
+      } else if (data.status === "pin_required") setPill("PIN Required", "pending");
+      else if (data.status === "denied") setPill("Denied", "denied");
+      else setPill("Awaiting approval", "pending");
+    } catch (e) {
+      setPill("Key mismatch — rescan QR", "denied");
+    }
+  }
+  function setPill(t, c) { var p = $("statusPill"); p.textContent = t; p.className = "pill " + c; }
+
+  var latestOutgoing = [];
+  function renderOutgoing(files) {
+    latestOutgoing = files || [];
+    var el = $("outgoingList");
+    var allBtn = $("dlAllBtn");
+    if (allBtn) allBtn.style.display = latestOutgoing.length > 1 ? "inline-block" : "none";
+    if (!latestOutgoing.length) { el.innerHTML = '<p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p>'; return; }
+    el.innerHTML = latestOutgoing.map(function (f) {
+      return '<div class="item"><div style="min-width:0;"><div class="item-name">' + esc(f.filename) +
+        '</div><div class="item-meta">' + fmtSize(f.size) + ' • SHA-256 ' + esc(f.sha256.slice(0, 8)) +
+        '</div></div><button class="btn dl" data-id="' + esc(f.id) + '" data-name="' + esc(f.filename) + '">Download</button></div>';
+    }).join("");
+  }
+  function renderTexts(clips) {
+    var el = $("textList");
+    if (!clips.length) { el.innerHTML = '<p class="sub" style="margin:0;">No text clips yet.</p>'; return; }
+    el.innerHTML = clips.map(function (c, i) {
+      var badge = "";
+      if (c.link_risk === "danger") badge = '<div class="item-meta" style="color:var(--danger);font-weight:700;">⚠️ Danger: ' + esc(c.link_reason || "Suspicious link") + '</div>';
+      else if (c.link_risk === "suspicious") badge = '<div class="item-meta" style="color:var(--warn);font-weight:700;">⚠️ Caution: ' + esc(c.link_reason || "Check link") + '</div>';
+      else if (c.link_risk === "safe") badge = '<div class="item-meta" style="color:var(--ok);font-weight:700;">✓ Safe HTTPS Link</div>';
+      var openBtn = "";
+      if (c.link_risk === "safe") {
+        var m = String(c.text).match(/https:\/\/[^\s]+/i);
+        if (m) openBtn = '<a class="btn" href="' + esc(m[0]) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open</a>';
+      }
+      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + esc(c.text) +
+        '</div>' + badge + '<div class="item-meta">From ' + esc(c.sender) + '</div></div><div style="display:flex;gap:6px;">' + openBtn + '<button class="btn cp" data-i="' + i + '">Copy</button></div></div>';
+    }).join("");
+    el._clips = clips;
+  }
+
+  // ------------------------------------------------------------ upload (phone → PC)
+  var xferPaused = false;
+  var xferCancelled = false;
+  var activeUploadId = null;
+
+  function resetControls() {
+    xferPaused = false;
+    xferCancelled = false;
+    activeUploadId = null;
+    $("pauseBtn").textContent = "⏸ Pause";
+  }
+
+  $("pauseBtn").addEventListener("click", function () {
+    if (!busy) return;
+    xferPaused = !xferPaused;
+    $("pauseBtn").textContent = xferPaused ? "▶ Resume" : "⏸ Pause";
+    $("xferDir").textContent = xferPaused ? "Paused" : "Sending (encrypted)";
+    if (!xferPaused && P) { P.last_t = performance.now(); P.last_b = P.done; }
+  });
+
+  $("cancelBtn").addEventListener("click", function () {
+    if (!busy) return;
+    xferCancelled = true;
+    xferPaused = false;
+    $("xferDir").textContent = "Cancelling…";
+  });
+
+  $("doneOkBtn").addEventListener("click", function () {
+    $("doneModal").style.display = "none";
+  });
+
+  async function waitIfPaused() {
+    while (xferPaused && !xferCancelled) {
+      await new Promise(function (r) { setTimeout(r, 150); });
+    }
+    if (xferCancelled) throw new Error("__CANCELLED__");
+  }
+
+  async function uploadFiles(files) {
+    busy = true;
+    resetControls();
+    var total = 0, i;
+    for (i = 0; i < files.length; i++) total += files[i].size;
+    progStart("Sending (encrypted)", files[0].name, total);
+    try {
+      for (i = 0; i < files.length; i++) {
+        await waitIfPaused();
+        var f = files[i];
+        progName(files.length > 1 ? "(" + (i + 1) + "/" + files.length + ") " + f.name : f.name);
+        var r = await fetchWithRetry("/api/upload/init" + qs, { method: "POST", body: sealJson({ name: f.name, size: f.size }) }, "Sending");
+        if (!r.ok) throw new Error(await r.text());
+        var id = openJson(await r.arrayBuffer()).id;
+        activeUploadId = id;
+        var n = Math.max(1, Math.ceil(f.size / CH));
+        function prepChunk(idx) {
+          return f.slice(idx * CH, Math.min(f.size, (idx + 1) * CH)).arrayBuffer().then(function (ab) {
+            var data = new Uint8Array(ab);
+            var pt = new Uint8Array(5 + data.length);
+            new DataView(pt.buffer).setUint32(0, idx, false);
+            pt[4] = idx === n - 1 ? 1 : 0;
+            pt.set(data, 5);
+            return { sealed: seal(pt), len: data.length };
+          });
+        }
+        var nextPromise = prepChunk(0);
+        for (var c = 0; c < n; c++) {
+          await waitIfPaused();
+          var cur = await nextPromise;
+          if (c + 1 < n) nextPromise = prepChunk(c + 1);
+          var cr = await fetchWithRetry("/api/upload/chunk/" + encodeURIComponent(id) + qs, { method: "POST", body: cur.sealed }, "Sending");
+          if (!cr.ok) throw new Error(await cr.text());
+          $("xferDir").textContent = "Sending (encrypted)";
+          progAdd(cur.len);
+        }
+        activeUploadId = null;
+      }
+      $("doneMsg").textContent = files.length === 1
+        ? files[0].name + " was encrypted & saved to your PC."
+        : files.length + " files were encrypted & saved to your PC.";
+      $("doneModal").style.display = "grid";
+      progEnd(800);
+    } catch (e) {
+      if (activeUploadId) {
+        try { await fetch("/api/upload/abort/" + encodeURIComponent(activeUploadId) + qs, { method: "POST" }); } catch (_) {}
+      }
+      if (e && e.message === "__CANCELLED__") toast("Transfer cancelled");
+      else toast("Transfer failed: " + (e.message || e));
+      progEnd(300);
+    }
+    resetControls();
+    busy = false;
+    refreshStatus();
+  }
+
+  // ------------------------------------------------------------ download (PC → phone)
+  async function downloadFile(id, name) {
+    busy = true;
+    try {
+      var mr = await fetch("/api/download/" + encodeURIComponent(id) + "/meta" + qs);
+      if (!mr.ok) throw new Error(await mr.text());
+      var meta = openJson(await mr.arrayBuffer());
+      progStart("Receiving (encrypted)", meta.filename || name, meta.size);
+      var parts = [];
+      for (var c = 0; c < meta.chunks; c++) {
+        var r = await fetchWithRetry("/api/download/" + encodeURIComponent(id) + "/chunk/" + c + qs, {}, "Receiving");
+        if (!r.ok) throw new Error(await r.text());
+        var pt = open(new Uint8Array(await r.arrayBuffer()));
+        if (!pt || pt.length < 5) throw new Error("decrypt");
+        var idx = new DataView(pt.buffer, pt.byteOffset, 4).getUint32(0, false);
+        if (idx !== c) throw new Error("chunk order");
+        var body = pt.slice(5);
+        parts.push(body);
+        $("xferDir").textContent = "Receiving (encrypted)";
+        progAdd(body.length);
+      }
+      var blob = new Blob(parts, { type: "application/octet-stream" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = meta.filename || name;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      toast("Received & decrypted ✓");
+      progEnd(1600);
+    } catch (e) {
+      toast("Download failed: " + (e.message || e));
+      progEnd(300);
+    }
+    busy = false;
+    refreshStatus();
+  }
+
+  // ------------------------------------------------------------ text
+  async function sendText() {
+    var input = $("textInput"), text = input.value.trim();
+    if (!text) return;
+    var r = await fetch("/api/text" + qs, { method: "POST", body: sealJson({ text: text }) });
+    if (r.ok) { input.value = ""; toast("Sent to PC (encrypted)"); refreshStatus(); }
+    else toast("Failed: " + (await r.text()));
+  }
+
+  // ------------------------------------------------------------ wiring
+  async function submitPin() {
+    var val = ($("pinInput").value || "").trim();
+    var err = $("pinErr");
+    err.style.display = "none";
+    if (val.length !== 6) { err.textContent = "Enter all 6 digits"; err.style.display = "block"; return; }
+    var r = await fetch("/api/verify-pin" + qs, { method: "POST", body: sealJson({ pin: val }) });
+    if (r.ok) { $("pinInput").value = ""; toast("PIN verified — awaiting PC approval"); refreshStatus(); }
+    else { err.textContent = await r.text(); err.style.display = "block"; }
+  }
+  $("pinBtn").addEventListener("click", submitPin);
+  $("pinInput").addEventListener("keydown", function (e) { if (e.key === "Enter") submitPin(); });
+
+  var queuedFiles = [];
+  function renderQueue() {
+    var wrap = $("queueWrap");
+    if (!queuedFiles.length) { wrap.style.display = "none"; return; }
+    wrap.style.display = "block";
+    var total = 0;
+    for (var i = 0; i < queuedFiles.length; i++) total += queuedFiles[i].size;
+    $("queueSummary").textContent = queuedFiles.length + " file" + (queuedFiles.length > 1 ? "s" : "") + " queued (" + fmtSize(total) + ")";
+    $("sendQueueBtn").textContent = "Send " + queuedFiles.length + " File" + (queuedFiles.length > 1 ? "s" : "") + " (" + fmtSize(total) + ")";
+    $("queueList").innerHTML = queuedFiles.map(function (f, idx) {
+      return '<div class="item" style="padding:8px 10px;margin-bottom:6px;"><div style="min-width:0;flex:1;"><div class="item-name" style="font-size:13px;">' + esc(f.name) +
+        '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn rmq" data-i="' + idx + '" style="padding:5px 9px;font-size:12px;background:rgba(251,113,133,.16);color:var(--danger);box-shadow:none;">✕</button></div>';
+    }).join("");
+  }
+
+  $("pickBtn").addEventListener("click", function () { if (!busy) $("fileInput").click(); });
+  $("fileInput").addEventListener("change", function (e) {
+    var picked = Array.prototype.slice.call(e.target.files || []);
+    e.target.value = "";
+    if (!picked.length) return;
+    for (var i = 0; i < picked.length; i++) queuedFiles.push(picked[i]);
+    renderQueue();
+    toast("Added " + picked.length + " file" + (picked.length > 1 ? "s" : "") + " — tap + Add for more or Send");
+  });
+  $("queueList").addEventListener("click", function (e) {
+    var b = e.target.closest(".rmq");
+    if (b && !busy) { queuedFiles.splice(+b.getAttribute("data-i"), 1); renderQueue(); }
+  });
+  $("clearQueueBtn").addEventListener("click", function () {
+    if (busy) return;
+    queuedFiles = [];
+    renderQueue();
+  });
+  $("sendQueueBtn").addEventListener("click", async function () {
+    if (busy || !queuedFiles.length) return;
+    var batch = queuedFiles.slice();
+    queuedFiles = [];
+    renderQueue();
+    await uploadFiles(batch);
+  });
+  $("sendTextBtn").addEventListener("click", sendText);
+  $("outgoingList").addEventListener("click", function (e) {
+    var b = e.target.closest(".dl");
+    if (b && !busy) downloadFile(b.getAttribute("data-id"), b.getAttribute("data-name"));
+  });
+  $("dlAllBtn").addEventListener("click", async function () {
+    if (busy || !latestOutgoing.length) return;
+    for (var i = 0; i < latestOutgoing.length; i++) {
+      await downloadFile(latestOutgoing[i].id, latestOutgoing[i].filename);
+    }
+  });
+  $("textList").addEventListener("click", function (e) {
+    var b = e.target.closest(".cp");
+    if (b && $("textList")._clips) copyText($("textList")._clips[+b.getAttribute("data-i")].text);
+  });
+
+  var closed = false;
+  var wsMisses = 0;
+  function lockSessionClosed() {
+    if (closed) return;
+    closed = true;
+    KEY = null;
+    try { sessionStorage.removeItem("glide_k"); } catch (e) {}
+    $("pinCard").style.display = "none";
+    $("pendingCard").style.display = "none";
+    $("deniedCard").style.display = "none";
+    $("mainApp").style.display = "none";
+    $("closedCard").style.display = "block";
+    setPill("Disconnected • E2E Off", "denied");
+  }
+
+  function connectWs() {
+    if (closed || !KEY) return;
+    var proto = location.protocol === "https:" ? "wss:" : "ws:";
+    var ws = new WebSocket(proto + "//" + location.host + "/ws" + qs);
+    ws.onopen = function () { wsMisses = 0; };
+    ws.onmessage = function (ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg.type === "host_shutdown" || msg.type === "session_rotated") {
+          lockSessionClosed();
+          ws.close();
+          return;
+        }
+      } catch (e) {}
+      refreshStatus();
+    };
+    ws.onclose = function () {
+      if (closed) return;
+      // Reconnect quietly (Android file picker pauses WebSockets while browsing files)
+      setTimeout(connectWs, 2000);
+    };
+  }
+
+  if (!KEY) {
+    $("nokeyCard").style.display = "block";
+    setPill("No key", "denied");
+  } else {
+    $("safety").textContent = safetyCode();
+    refreshStatus();
+    setInterval(refreshStatus, 3500);
+    connectWs();
+  }
+})();
+</script>
+</body>
+</html>
