@@ -11,12 +11,6 @@ permissions:
 
 jobs:
   checks:
-    if: >-
-      github.event_name == 'push' ||
-      (github.actor == 'dependabot[bot]' &&
-       github.event.pull_request.user.login == 'dependabot[bot]' &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -28,7 +22,7 @@ jobs:
     steps:
       # Never check out or execute the PR in this workflow.
       - name: Verify the update author and classify the change
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request_target' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - name: Test the decision and wait for the exact revision
@@ -42,6 +36,9 @@ jobs:
           import json, os, subprocess, time
 
           required = set(["ci-check.yml","history.yml"])
+          def other_runs(runs, current):
+              return [run for run in runs if run["id"] != current]
+
           def ready(runs):
               if not runs or len(runs) >= 100:
                   return False
@@ -50,6 +47,10 @@ jobs:
               return required <= passed and all(r["conclusion"] == "success" for r in runs)
 
           sample = [dict(path=p, event="pull_request", conclusion="success") for p in required]
+          own = dict(id=101, event="pull_request_target", path="gate.yml", conclusion=None)
+          records = [dict(item, id=i) for i, item in enumerate(sample)]
+          assert ready(other_runs(records + [own], 101))
+          assert not ready(other_runs(records + [own, dict(own, id=102)], 101))
           assert ready(sample)
           assert not ready(sample[1:])
           assert not ready([dict(r, event="push") for r in sample])
@@ -64,8 +65,10 @@ jobs:
           repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["HEAD_SHA"]
           for attempt in range(60):
               data = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"]))
-              runs = data["workflow_runs"]
-              if data["total_count"] == len(runs) and ready(runs):
+              if data["total_count"] != len(data["workflow_runs"]):
+                  raise SystemExit("Incomplete list of checks. Leave the update open.")
+              runs = other_runs(data["workflow_runs"], int(os.environ["GITHUB_RUN_ID"]))
+              if ready(runs):
                   with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                       print("ready=true", file=output)
                   break
@@ -78,13 +81,26 @@ jobs:
 
   merge:
     needs: checks
-    if: github.event_name == 'pull_request_target' && needs.checks.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
+      - name: Confirm the merge decision
+        env:
+          READY: ${{ needs.checks.outputs.ready }}
+          ELIGIBLE: ${{ github.event_name == 'pull_request_target' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft }}
+        run: |
+          set -eu
+          if [[ "$READY" == true ]]; then
+            [[ "$ELIGIBLE" == true ]]
+            echo "Verified update cleared for a merge request." >> "$GITHUB_STEP_SUMMARY"
+          else
+            [[ -z "$READY" ]]
+            echo "Policy verified. No eligible patch or minor update to merge." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Request a squash merge only for the checked revision
+        if: github.event_name == 'pull_request_target' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && needs.checks.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}

@@ -86,6 +86,40 @@ An update could request merging before the builds finished. `.github/workflows/d
 
 Six runs passed, including Rust tests, Clippy, the frontend build and transfer timer tests. [GitHub checks on 563e68a](https://github.com/Vorpilo/glide/commit/563e68aa5a255ac3e92b1507e54325998929001f/checks) also covered Git history and the weekly version comparison. These results apply to the build before the final documentation update. No release was published. The temporary progress notes are now included here.
 
+### Frontend update checks
+
+The separate Vite and React plugin upgrades conflicted during installation. The TypeScript upgrade also rejected the stylesheet import in `src/main.tsx`. Grouped Vite and its React plugin in `.github/dependabot.yml` and included Vite's browser declarations in `tsconfig.json` so TypeScript recognizes CSS. No dependency versions changed here.
+
+Verification pending on GitHub Actions. Install the paired upgrades and run `npm run build` with the new compiler. Confirm the existing stylesheet import compiles and Vite bundles the application.
+
+## Dependency update checks
+
+The merge check could wait for itself until it timed out. `.github/workflows/dependabot-auto-merge.yml` now excludes only its own run ID. It tests that a second unfinished run, a missing build or an unsuccessful check still blocks merging. Every triggered job now checks the decision, even when it has no permission to merge. Only verified Dependabot patch and minor updates with successful checks can request merging. A major upgrade stays open for review.
+
+`.github/workflows/tool-updates.yml` now checks the result of the version comparison and explains whether an update proposal is needed. Only the default branch can publish one.
+
+TypeScript 7 could not recognize CSS imports. Added Vite's browser declarations to `tsconfig.json`. The separate `.github/workflows/frontend-upgrade.yml` test resolves the proposed versions on a GitHub runner, installs from the generated lock, audits dependencies and builds. It only saves the candidate manifests if the test passes. The normal build still tests the committed lockfile.
+
+Verification is pending on GitHub. This change cannot restart old runs or prove that a live automated merge will be allowed.
+
+## Tested dependency upgrades
+
+Glide needs Vite 8 and React plugin 6 together. Updating either on its own broke installation. The frontend now uses Vite 8.4.4, plugin 6.3.1 and TypeScript 7.0.2 in package.json and package-lock.json. GitHub run 50495163351 passed the combined install, audit and build. The lockfile came from that run.
+
+## Rust compatibility updates
+
+The separate rand and axum-server upgrades failed to compile because the APIs changed. Updated src-tauri/Cargo.toml and combined the Dependabot lockfile changes for rand 0.10.5, axum-server 0.9.2 and rcgen 0.14.12. The rcgen update passed in isolation. The combined build is pending.
+
+In src-tauri/src/security.rs and e2e.rs, use the operating system random source through the updated API. Generation stops if the OS cannot supply randomness. In server.rs, check the listener result before serving and stop if the configured TLS setup fails. Added tests for pairing formats and a pre-bound HTTPS listener. The existing transfer tests still run. No optional package upgrades were included.
+
+## HTTPS listener test
+
+The new loopback test in src-tauri/src/server.rs selected a deprecated Rustls provider directly. That stopped both Windows builds at the zero-warning check in runs 50497432873 and 50497428770. The first correction also failed in run 50498006857 because Rustls 0.23.49 deprecated the implicit builder. The test now calls the same provider setup as the application and passes the registered provider to builder_with_provider. It still checks the HTTPS listener on a loopback socket. The existing ring backend and its scoped compatibility annotation remain in place. The build still treats warnings as errors. The revised test needs GitHub verification.
+
+## Additional dependency updates
+
+Added lucide-react 1.93.0 and walkdir 3.1.1 from Dependabot PRs #13 and #7 to the combined update. Both updates passed individually. GitHub Actions will verify the combined npm and Cargo lockfiles. The dirs upgrade remains deferred.
+
 ### Not fixed
 
 Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.

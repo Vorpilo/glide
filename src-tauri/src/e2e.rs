@@ -11,7 +11,7 @@ use crypto_secretbox::{
     aead::{generic_array::GenericArray, AeadInPlace, KeyInit},
     XSalsa20Poly1305,
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::SysRng, TryRng};
 use sha2::{Digest, Sha512};
 
 pub const NONCE_LEN: usize = 24;
@@ -19,13 +19,17 @@ pub const TAG_LEN: usize = 16;
 
 pub fn generate_key() -> [u8; 32] {
     let mut k = [0u8; 32];
-    OsRng.fill_bytes(&mut k);
+    SysRng
+        .try_fill_bytes(&mut k)
+        .expect("OS random source unavailable");
     k
 }
 
 pub fn seal(key: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce);
+    SysRng
+        .try_fill_bytes(&mut nonce)
+        .expect("OS random source unavailable");
     let cipher = XSalsa20Poly1305::new(GenericArray::from_slice(key));
     let mut buf = plaintext.to_vec();
     let tag = cipher

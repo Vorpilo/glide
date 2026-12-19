@@ -45,19 +45,35 @@ jobs:
           retention-days: 1
   propose:
     needs: check
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true'
     permissions:
       contents: write
       pull-requests: write
       actions: read
     runs-on: ubuntu-latest
     steps:
+      - name: Validate and explain the update decision
+        env:
+          CHANGED: ${{ needs.check.outputs.changed }}
+          PROPOSE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true' }}
+        run: |
+          set -eu
+          [[ "$CHANGED" == true || "$CHANGED" == false ]]
+          if [[ "$CHANGED" == false ]]; then
+            echo "Pinned tools match the stable releases." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$PROPOSE" != true ]]; then
+            echo "Updates found. Only the default branch can propose them." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Updates found. Check for an existing proposal before opening one." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true'
         with:
           name: version-files
           path: .github/tools
       - name: Open a review without replacing an existing branch
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

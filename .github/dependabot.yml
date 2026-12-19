@@ -20,6 +20,11 @@ updates:
     commit-message:
       prefix: "deps"
     groups:
+      # The React plugin and Vite must agree on the supported Vite major.
+      vite-react:
+        patterns:
+          - "vite"
+          - "@vitejs/plugin-react"
       npm-patches:
         update-types:
           - "patch"

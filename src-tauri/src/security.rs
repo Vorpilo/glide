@@ -1,5 +1,4 @@
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::{rngs::SysRng, TryRng};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -9,14 +8,18 @@ use subtle::ConstantTimeEq;
 /// Generate a cryptographically secure 256-bit (64 hex chars) ephemeral session token.
 pub fn generate_session_token() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS random source unavailable");
     hex::encode(bytes)
 }
 
 /// Generate a 6-digit numeric pairing code using CSPRNG.
 pub fn generate_pin() -> String {
     let mut bytes = [0u8; 4];
-    OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS random source unavailable");
     let num = u32::from_le_bytes(bytes) % 900_000 + 100_000;
     format!("{:06}", num)
 }
@@ -246,6 +249,16 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn os_random_values_preserve_pairing_formats() {
+        let token = generate_session_token();
+        assert_eq!(token.len(), 64);
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+        let pin = generate_pin();
+        assert_eq!(pin.len(), 6);
+        assert!(pin.bytes().all(|b| b.is_ascii_digit()));
+    }
 
     #[test]
     fn sanitize_filename_strips_traversal_and_invalid_chars() {
