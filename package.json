@@ -16,7 +16,7 @@
     "@tauri-apps/plugin-opener": "^2.2.0",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
-    "lucide-react": "^0.577.0",
+    "lucide-react": "^1.93.0",
     "peerjs": "^1.5.5",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
