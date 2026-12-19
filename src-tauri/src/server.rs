@@ -331,6 +331,7 @@ async fn status_handler(
     bin(e2e::seal(&key, body.to_string().as_bytes()))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn emit_progress(
     state: &Arc<GlideState>,
     id: &str,
@@ -666,7 +667,7 @@ async fn download_meta(
     };
     let size = meta.len();
     let chunk_size = if peer.via_tunnel { CHUNK_MOBILE } else { CHUNK_LAN };
-    let chunks = std::cmp::max(1, (size + chunk_size - 1) / chunk_size);
+    let chunks = std::cmp::max(1, size.div_ceil(chunk_size));
 
     let tid = uuid::Uuid::new_v4().to_string();
     state.downloads.lock().await.insert(
@@ -715,7 +716,7 @@ async fn download_chunk(
     };
     let size = meta.len();
     let chunk_size = if peer.via_tunnel { CHUNK_MOBILE } else { CHUNK_LAN };
-    let chunks = std::cmp::max(1, (size + chunk_size - 1) / chunk_size);
+    let chunks = std::cmp::max(1, size.div_ceil(chunk_size));
     if (index as u64) >= chunks {
         return (StatusCode::BAD_REQUEST, "Chunk out of range").into_response();
     }
