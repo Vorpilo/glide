@@ -78,12 +78,22 @@ export function useP2P(
   outgoingRef.current = outgoing;
 
   const approvedConns = useRef<Map<string, DataConnection>>(new Map());
-  const activeFileId = useRef<string | null>(null);
   const enc = useRef(new TextEncoder());
   const dec = useRef(new TextDecoder());
 
+  const sealFrame = (kind: number, payload: Uint8Array) => {
+    const framed = new Uint8Array(1 + payload.length);
+    framed[0] = kind;
+    framed.set(payload, 1);
+    return sealBox(keyRef.current, framed);
+  };
+
+  const sendCtrl = (conn: DataConnection, obj: Record<string, unknown>) => {
+    conn.send(sealFrame(0x01, enc.current.encode(JSON.stringify(obj))));
+  };
+
   const stopP2P = useCallback(() => {
-    const bye = enc.current.encode(JSON.stringify({ type: "host_shutdown" }));
+    const bye = sealFrame(0x01, enc.current.encode(JSON.stringify({ type: "host_shutdown" })));
     approvedConns.current.forEach((c) => {
       try { c.send(bye); } catch {}
       c.close();
@@ -131,12 +141,21 @@ export function useP2P(
       notify(`P2P signaling error: ${err.message}`);
     });
 
+    const bannedPeers = new Set<string>();
+
     peer.on("connection", (conn) => {
+      if (bannedPeers.has(conn.peer)) {
+        conn.close();
+        return;
+      }
       let pinOk = false;
+      let pinFailures = 0;
       let approved = false;
       let devName = "Mobile Phone";
+      let connActiveFileId: string | null = null;
+      let queue: Promise<void> = Promise.resolve();
 
-      conn.on("data", async (raw: unknown) => {
+      conn.on("data", (raw: unknown) => {
         const bytes =
           raw instanceof Uint8Array
             ? raw
@@ -147,76 +166,95 @@ export function useP2P(
             : null;
         if (!bytes) return;
 
-        // Control JSON messages start with '{' (0x7b)
-        if (bytes[0] === 0x7b) {
-          try {
-            const msg = JSON.parse(dec.current.decode(bytes));
-            if (msg.type === "pin") {
-              devName = msg.name || "Mobile Phone";
-              if (String(msg.pin || "").trim() === pinRef.current) {
-                pinOk = true;
-                conn.send(enc.current.encode(JSON.stringify({ type: "pin_ok" })));
-                setP2pPending((prev) => [...prev.filter((p) => p.id !== conn.peer), { id: conn.peer, name: devName, conn }]);
-              } else {
-                conn.send(enc.current.encode(JSON.stringify({ type: "pin_bad" })));
-              }
-              return;
-            }
-            if (!pinOk || !approved) return;
+        // Serialize every incoming DataChannel frame in order per connection
+        queue = queue.then(async () => {
+          const opened = openBox(keyRef.current, bytes);
+          if (!opened || opened.length < 2) return;
+          const kind = opened[0];
+          const body = opened.subarray(1);
 
-            if (msg.type === "file_start") {
-              activeFileId.current = msg.id;
-              await invoke("p2p_begin_file", {
-                id: msg.id,
-                filename: msg.name,
-                size: msg.size,
-                peerName: devName,
-              });
-            } else if (msg.type === "file_end") {
-              activeFileId.current = null;
-              await invoke("p2p_finish_file", { id: msg.id });
-              conn.send(enc.current.encode(JSON.stringify({ type: "file_saved", id: msg.id })));
-            } else if (msg.type === "file_abort") {
-              activeFileId.current = null;
-              await invoke("cancel_transfer", { transferId: msg.id });
-            } else if (msg.type === "text_clip" && msg.text) {
-              await invoke("send_text_clip", { text: String(msg.text) });
-            } else if (msg.type === "download_req" && msg.id) {
-              const file = outgoingRef.current.find((f) => f.id === msg.id);
-              if (!file) return;
-              const CH = 64 * 1024;
-              conn.send(
-                enc.current.encode(
-                  JSON.stringify({ type: "dl_start", id: file.id, name: file.filename, size: file.size })
-                )
-              );
-              const dc = conn.dataChannel;
-              for (let off = 0; off < file.size; off += CH) {
-                while (dc && dc.bufferedAmount > 4 * 1024 * 1024) {
-                  await new Promise((r) => setTimeout(r, 20));
+          // 0x01 = Encrypted JSON Control Frame
+          if (kind === 0x01) {
+            try {
+              const msg = JSON.parse(dec.current.decode(body));
+              if (msg.type === "pin") {
+                devName = String(msg.name || "Mobile Phone").slice(0, 48);
+                const submitted = String(msg.pin || "").trim();
+                const expected = pinRef.current;
+                let diff = submitted.length ^ expected.length;
+                for (let i = 0; i < Math.max(submitted.length, expected.length); i++) {
+                  diff |= (submitted.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
                 }
-                const want = Math.min(CH, file.size - off);
-                const b64 = await invoke<string>("p2p_read_chunk", {
-                  fileId: file.id,
-                  offset: off,
-                  len: want,
+                if (diff === 0 && expected.length === 6) {
+                  pinOk = true;
+                  pinFailures = 0;
+                  sendCtrl(conn, { type: "pin_ok" });
+                  setP2pPending((prev) => [...prev.filter((p) => p.id !== conn.peer), { id: conn.peer, name: devName, conn }]);
+                } else {
+                  pinFailures++;
+                  sendCtrl(conn, { type: "pin_bad" });
+                  if (pinFailures >= 5) {
+                    bannedPeers.add(conn.peer);
+                    sendCtrl(conn, { type: "denied" });
+                    conn.close();
+                  }
+                }
+                return;
+              }
+              if (!pinOk || !approved) return;
+
+              if (msg.type === "file_start") {
+                connActiveFileId = String(msg.id || "");
+                await invoke("p2p_begin_file", {
+                  id: connActiveFileId,
+                  filename: String(msg.name || "file"),
+                  size: Number(msg.size || 0),
                   peerName: devName,
                 });
-                conn.send(sealBox(keyRef.current, b64ToBytes(b64)));
+              } else if (msg.type === "file_end") {
+                connActiveFileId = null;
+                await invoke("p2p_finish_file", { id: String(msg.id || "") });
+                sendCtrl(conn, { type: "file_saved", id: String(msg.id || "") });
+              } else if (msg.type === "file_abort") {
+                connActiveFileId = null;
+                await invoke("cancel_transfer", { transferId: String(msg.id || "") });
+              } else if (msg.type === "text_clip" && msg.text) {
+                const txt = String(msg.text).slice(0, 20000);
+                await invoke("send_text_clip", { text: txt });
+              } else if (msg.type === "download_req" && msg.id) {
+                const file = outgoingRef.current.find((f) => f.id === msg.id);
+                if (!file) return;
+                const CH = 64 * 1024;
+                sendCtrl(conn, { type: "dl_start", id: file.id, name: file.filename, size: file.size });
+                const dc = conn.dataChannel;
+                try {
+                  for (let off = 0; off < file.size; off += CH) {
+                    while (dc && dc.bufferedAmount > 4 * 1024 * 1024) {
+                      await new Promise((r) => setTimeout(r, 20));
+                    }
+                    const want = Math.min(CH, file.size - off);
+                    const b64 = await invoke<string>("p2p_read_chunk", {
+                      fileId: file.id,
+                      offset: off,
+                      len: want,
+                      peerName: devName,
+                    });
+                    conn.send(sealFrame(0x02, b64ToBytes(b64)));
+                  }
+                  sendCtrl(conn, { type: "dl_end", id: file.id });
+                } catch {
+                  sendCtrl(conn, { type: "dl_abort", id: file.id });
+                }
               }
-              conn.send(enc.current.encode(JSON.stringify({ type: "dl_end", id: file.id })));
-            }
+            } catch {}
             return;
-          } catch {
-            // Fall through to binary encrypted chunk
           }
-        }
 
-        // Binary E2E encrypted chunk — send as fast Base64 string to Rust
-        if (!pinOk || !approved || !activeFileId.current) return;
-        const pt = openBox(keyRef.current, bytes);
-        if (!pt) return;
-        await invoke("p2p_write_chunk", { id: activeFileId.current, dataB64: bytesToB64(pt) });
+          // 0x02 = Encrypted Binary File Chunk
+          if (kind === 0x02 && pinOk && approved && connActiveFileId) {
+            await invoke("p2p_write_chunk", { id: connActiveFileId, dataB64: bytesToB64(body) });
+          }
+        }).catch(() => {});
       });
 
       conn.on("close", () => {
@@ -232,7 +270,7 @@ export function useP2P(
     });
 
     const pingTimer = setInterval(() => {
-      const ping = enc.current.encode(JSON.stringify({ type: "ping" }));
+      const ping = sealFrame(0x01, enc.current.encode(JSON.stringify({ type: "ping" })));
       approvedConns.current.forEach((c) => {
         try { c.send(ping); } catch {}
       });
@@ -241,14 +279,17 @@ export function useP2P(
     const onUnload = () => stopP2P();
     window.addEventListener("beforeunload", onUnload);
 
+    let cancelled = false;
     let unlistenShutdown: (() => void) | undefined;
     if ("__TAURI_INTERNALS__" in window) {
       listen("glide:host-shutdown", () => stopP2P()).then((fn) => {
-        unlistenShutdown = fn;
+        if (cancelled) fn();
+        else unlistenShutdown = fn;
       });
     }
 
     return () => {
+      cancelled = true;
       clearInterval(pingTimer);
       window.removeEventListener("beforeunload", onUnload);
       unlistenShutdown?.();
@@ -258,11 +299,14 @@ export function useP2P(
 
   // Push updated PC outgoing files list to all connected P2P phones
   useEffect(() => {
-    const payload = enc.current.encode(
-      JSON.stringify({
-        type: "outgoing_list",
-        files: outgoing.map((f) => ({ id: f.id, filename: f.filename, size: f.size, sha256: f.sha256 })),
-      })
+    const payload = sealFrame(
+      0x01,
+      enc.current.encode(
+        JSON.stringify({
+          type: "outgoing_list",
+          files: outgoing.map((f) => ({ id: f.id, filename: f.filename, size: f.size, sha256: f.sha256 })),
+        })
+      )
     );
     approvedConns.current.forEach((c) => {
       try { c.send(payload); } catch {}
@@ -277,23 +321,19 @@ export function useP2P(
       (entry.conn as unknown as { __setApproved?: (v: boolean) => void }).__setApproved?.(true);
       approvedConns.current.set(id, entry.conn);
       setP2pConnected((prev) => [...prev.filter((p) => p.id !== id), { id, name: entry.name }]);
-      entry.conn.send(enc.current.encode(JSON.stringify({ type: "approved" })));
-      entry.conn.send(
-        enc.current.encode(
-          JSON.stringify({
-            type: "outgoing_list",
-            files: outgoingRef.current.map((f) => ({
-              id: f.id,
-              filename: f.filename,
-              size: f.size,
-              sha256: f.sha256,
-            })),
-          })
-        )
-      );
+      sendCtrl(entry.conn, { type: "approved" });
+      sendCtrl(entry.conn, {
+        type: "outgoing_list",
+        files: outgoingRef.current.map((f) => ({
+          id: f.id,
+          filename: f.filename,
+          size: f.size,
+          sha256: f.sha256,
+        })),
+      });
       notify(`Direct P2P approved: ${entry.name}`);
     } else {
-      entry.conn.send(enc.current.encode(JSON.stringify({ type: "denied" })));
+      sendCtrl(entry.conn, { type: "denied" });
       entry.conn.close();
       notify(`Denied ${entry.name}`);
     }

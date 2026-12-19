@@ -140,32 +140,6 @@
     <h2 style="margin:0 0 6px;font-size:18px;color:var(--ok);">✓ Upload Finished!</h2>
     <p id="doneMsg" class="sub" style="margin:0 0 16px;"></p>
     <button class="btn" id="doneOkBtn" style="width:100%;">OK</button>
-    <div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        <div class="section-title" style="margin:0;">Files from PC</div>
-        <button class="btn" id="dlAllBtn" style="display:none;padding:6px 11px;font-size:12px;">Download All</button>
-      </div>
-      <div id="outgoingList"><p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p></div>
-    </div>
-
-    <div class="card">
-      <div class="section-title">Quick Text &amp; Links</div>
-      <div style="display:flex;gap:8px;margin-bottom:10px;">
-        <input id="textInput" type="text" placeholder="Paste a link or note to send to PC…"
-               style="flex:1;min-width:0;height:42px;background:rgba(12,11,34,.8);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:0 12px;font-family:inherit;font-size:13.5px;outline:none;" />
-        <button class="btn" id="sendTextBtn" style="height:42px;padding:0 16px;">Send</button>
-      </div>
-      <div id="textList"><p class="sub" style="margin:0;">No text clips yet.</p></div>
-    </div>
-
-    <div class="card" style="display:flex;align-items:center;gap:12px;padding:14px 16px;background:rgba(99,102,241,.12);border-color:rgba(139,92,246,.32);">
-      <div style="font-size:20px;">🔐</div>
-      <div style="min-width:0;">
-        <b style="font-size:13px;display:block;">End-to-End Encrypted (Direct P2P)</b>
-        <div class="sub">Compare this safety code with your PC</div>
-        <div id="safetyCode" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#c4b5fd;letter-spacing:.05em;margin-top:4px;word-spacing:4px;">—</div>
-      </div>
-    </div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -181,16 +155,26 @@
   var CH = 64 * 1024; // 64 KB WebRTC DataChannel frames (zero stall, max speed)
   var KEY = null, conn = null, busy = false, paused = false, cancelled = false, queued = [];
   var enc = new TextEncoder(), dec = new TextDecoder();
+  var toastTimer = null, isApproved = false, dlQueue = [];
 
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
   function b64u(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function fmtSize(b) { if (b < 1024) return b + " B"; if (b < 1048576) return (b / 1024).toFixed(1) + " KB"; if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB"; return (b / 1073741824).toFixed(2) + " GB"; }
   function setPill(t, c) { $("statusPill").textContent = t; $("statusPill").className = "pill " + c; }
-  function toast(m) { var t = $("toast"); t.textContent = m; t.style.display = "block"; setTimeout(function () { t.style.display = "none"; }, 2500); }
-  function openBox(bytes) { if (bytes.length < 40) return null; return nacl.secretbox.open(bytes.subarray(24), bytes.subarray(0, 24), KEY); }
+  function toast(m) { var t = $("toast"); t.textContent = m; t.style.display = "block"; if (toastTimer) clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.display = "none"; }, 2500); }
+  function openBox(bytes) { if (!KEY || bytes.length < 40) return null; return nacl.secretbox.open(bytes.subarray(24), bytes.subarray(0, 24), KEY); }
   function seal(bytes) { var n = nacl.randomBytes(24), box = nacl.secretbox(bytes, n, KEY), out = new Uint8Array(24 + box.length); out.set(n, 0); out.set(box, 24); return out; }
+  function sealFrame(kind, payload) { var f = new Uint8Array(1 + payload.length); f[0] = kind; f.set(payload, 1); return seal(f); }
+  function sendCtrl(obj) { if (conn && KEY) conn.send(sealFrame(0x01, enc.encode(JSON.stringify(obj)))); }
 
   if (!roomId || !keyB64) { $("closedCard").style.display = "block"; setPill("Invalid QR", "denied"); return; }
-  KEY = b64u(keyB64);
+  try {
+    KEY = b64u(keyB64);
+    if (KEY.length !== 32) throw new Error("bad key");
+  } catch (e) {
+    $("closedCard").style.display = "block"; setPill("Invalid QR Key", "denied"); return;
+  }
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}
   (function showSafety() {
     var d = nacl.hash(KEY), dv = new DataView(d.buffer, d.byteOffset, d.byteLength), parts = [];
     for (var g = 0; g < 6; g++) parts.push(String(dv.getUint32(g * 4, false) % 100000).padStart(5, "0"));
@@ -200,12 +184,13 @@
   var lastPing = Date.now(), isClosed = false;
   function closeP2P() {
     if (isClosed) return;
-    isClosed = true; KEY = null;
+    isClosed = true; isApproved = false; KEY = null; dlQueue = [];
+    if (window.__onFileAbort) { window.__onFileAbort(); window.__onFileAbort = null; }
     $("pinCard").style.display = "none"; $("pendingCard").style.display = "none"; $("mainApp").style.display = "none"; $("closedCard").style.display = "block";
     setPill("Disconnected • E2E Off", "denied");
   }
   setInterval(function () {
-    if (!isClosed && !busy && document.visibilityState === "visible" && conn && Date.now() - lastPing > 9000) {
+    if (!isClosed && isApproved && !busy && document.visibilityState === "visible" && conn && Date.now() - lastPing > 9000) {
       closeP2P();
     }
   }, 3000);
@@ -213,6 +198,7 @@
   var peer = new Peer(undefined, {
     config: { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }] }
   });
+  peer.on("error", function () { setPill("P2P Signaling Error", "denied"); });
 
   var dlState = null, latestOutgoing = [];
   function renderOutgoing(files) {
@@ -221,13 +207,14 @@
     if (allBtn) allBtn.style.display = latestOutgoing.length > 1 ? "inline-block" : "none";
     if (!latestOutgoing.length) { el.innerHTML = '<p class="sub" style="margin:0;">Drag files onto Glide on your PC to download them here.</p>'; return; }
     el.innerHTML = latestOutgoing.map(function (f) {
-      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + f.filename +
-        '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn dl" data-id="' + f.id + '">Download</button></div>';
+      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + esc(f.filename) +
+        '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn dl" data-id="' + esc(f.id) + '">Download</button></div>';
     }).join("");
   }
 
   peer.on("open", function () {
     conn = peer.connect(roomId, { reliable: true, serialization: "raw" });
+    conn.on("error", closeP2P);
     conn.on("open", function () {
       lastPing = Date.now();
       setPill("P2P Connected • PIN Required", "pending");
@@ -242,14 +229,19 @@
     conn.on("data", function (raw) {
       lastPing = Date.now();
       var bytes = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : null;
-      if (bytes && bytes[0] === 0x7b) {
+      if (!bytes || !KEY) return;
+      var opened = openBox(bytes);
+      if (!opened || opened.length < 2) return;
+      var kind = opened[0], body = opened.subarray(1);
+
+      if (kind === 0x01) {
         try {
-          var msg = JSON.parse(dec.decode(bytes));
+          var msg = JSON.parse(dec.decode(body));
           if (msg.type === "ping") return;
           if (msg.type === "host_shutdown") { closeP2P(); return; }
           if (msg.type === "pin_ok") { $("pinCard").style.display = "none"; $("pendingCard").style.display = "block"; setPill("Awaiting PC Approval", "pending"); return; }
           if (msg.type === "pin_bad") { $("pinErr").textContent = "Incorrect 6-digit PIN"; $("pinErr").style.display = "block"; return; }
-          if (msg.type === "approved") { $("pendingCard").style.display = "none"; $("mainApp").style.display = "block"; setPill("Direct P2P • Encrypted", ""); return; }
+          if (msg.type === "approved") { isApproved = true; lastPing = Date.now(); $("pendingCard").style.display = "none"; $("mainApp").style.display = "block"; setPill("Direct P2P • Encrypted", ""); return; }
           if (msg.type === "file_saved") { if (window.__onFileSaved) window.__onFileSaved(msg.id); return; }
           if (msg.type === "outgoing_list") { renderOutgoing(msg.files || []); return; }
           if (msg.type === "text_clip") { addTextItem(msg.text, msg.sender || "Windows PC"); return; }
@@ -258,22 +250,33 @@
             $("xferDir").textContent = "Receiving P2P"; $("xferName").textContent = msg.name; $("xfer").style.display = "block";
             return;
           }
+          if (msg.type === "dl_abort") {
+            dlState = null; dlQueue = []; $("xfer").style.display = "none"; toast("Download failed on PC"); return;
+          }
           if (msg.type === "dl_end" && dlState) {
-            var blob = new Blob(dlState.parts, { type: "application/octet-stream" });
-            var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = dlState.name;
-            document.body.appendChild(a); a.click();
-            setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-            toast("Downloaded " + dlState.name + " ✓");
+            if (dlState.done !== dlState.size) {
+              toast("Incomplete download — please retry");
+            } else {
+              var blob = new Blob(dlState.parts, { type: "application/octet-stream" });
+              var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = dlState.name;
+              document.body.appendChild(a); a.click();
+              setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+              toast("Downloaded " + dlState.name + " ✓");
+            }
             dlState = null; $("xfer").style.display = "none";
+            if (dlQueue.length) {
+              var nextId = dlQueue.shift();
+              sendCtrl({ type: "download_req", id: nextId });
+            }
             return;
           }
           if (msg.type === "denied") { closeP2P(); return; }
         } catch (e) {}
+        return;
       }
-      if (bytes && dlState && KEY) {
-        var pt = openBox(bytes);
-        if (!pt) return;
-        dlState.parts.push(pt); dlState.done += pt.length;
+
+      if (kind === 0x02 && dlState) {
+        dlState.parts.push(body); dlState.done += body.length;
         var dt = Math.max(0.1, (performance.now() - dlState.t0) / 1000), sp = dlState.done / dt;
         var pct = dlState.size ? Math.min(100, (dlState.done / dlState.size) * 100) : 100;
         $("barFill").style.width = pct + "%"; $("xferPct").textContent = Math.floor(pct) + "%";
@@ -287,11 +290,12 @@
 
   $("outgoingList").addEventListener("click", function (e) {
     var b = e.target.closest(".dl");
-    if (b && conn && !busy && !dlState) conn.send(enc.encode(JSON.stringify({ type: "download_req", id: b.getAttribute("data-id") })));
+    if (b && conn && !busy && !dlState) sendCtrl({ type: "download_req", id: b.getAttribute("data-id") });
   });
   $("dlAllBtn").addEventListener("click", function () {
     if (!conn || busy || dlState || !latestOutgoing.length) return;
-    conn.send(enc.encode(JSON.stringify({ type: "download_req", id: latestOutgoing[0].id })));
+    dlQueue = latestOutgoing.slice(1).map(function (f) { return f.id; });
+    sendCtrl({ type: "download_req", id: latestOutgoing[0].id });
   });
 
   function addTextItem(txt, sender) {
@@ -299,21 +303,36 @@
     if (el.querySelector("p")) el.innerHTML = "";
     var div = document.createElement("div");
     div.className = "item";
-    var safeMatch = /^https:\/\/[^\s]+$/i.test(txt.trim()) && !/(\.exe|\.apk|\.bat|\.msi|@|xn--)/i.test(txt);
-    var openHtml = safeMatch ? '<a class="btn" href="' + txt.trim() + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;padding:6px 10px;font-size:12px;">Open</a>' : "";
-    div.innerHTML = '<div style="min-width:0;flex:1;"><div class="item-name"></div><div class="item-meta"></div></div>' + openHtml;
-    div.querySelector(".item-name").textContent = txt;
-    div.querySelector(".item-meta").textContent = "From " + sender;
+    var wrap = document.createElement("div");
+    wrap.style.cssText = "min-width:0;flex:1;";
+    var nm = document.createElement("div"); nm.className = "item-name"; nm.textContent = txt;
+    var mt = document.createElement("div"); mt.className = "item-meta"; mt.textContent = "From " + sender;
+    wrap.appendChild(nm); wrap.appendChild(mt);
+    div.appendChild(wrap);
+    try {
+      var u = new URL(String(txt).trim());
+      if (u.protocol === "https:" && !/(\.exe|\.apk|\.bat|\.msi|@|xn--)/i.test(u.href)) {
+        var link = document.createElement("a");
+        link.className = "btn";
+        link.href = u.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.style.cssText = "text-decoration:none;padding:6px 10px;font-size:12px;";
+        link.textContent = "Open";
+        div.appendChild(link);
+      }
+    } catch (e) {}
     el.prepend(div);
   }
   $("sendTextBtn").addEventListener("click", function () {
-    var inp = $("textInput"), t = (inp.value || "").trim();
+    var inp = $("textInput"), t = (inp.value || "").trim().slice(0, 20000);
     if (!t || !conn) return;
-    conn.send(enc.encode(JSON.stringify({ type: "text_clip", text: t })));
+    sendCtrl({ type: "text_clip", text: t });
     addTextItem(t, "This Phone");
     inp.value = "";
     toast("Sent to PC (encrypted)");
   });
+  $("textInput").addEventListener("keydown", function (e) { if (e.key === "Enter") $("sendTextBtn").click(); });
 
   $("pinBtn").addEventListener("click", function () {
     var pin = ($("pinInput").value || "").trim();
@@ -321,8 +340,9 @@
     if (pin.length !== 6) { $("pinErr").textContent = "Enter all 6 digits"; $("pinErr").style.display = "block"; return; }
     var ua = navigator.userAgent.toLowerCase();
     var dev = ua.indexOf("iphone") !== -1 ? "iPhone" : ua.indexOf("android") !== -1 ? "Android Phone" : "Mobile Browser";
-    conn.send(enc.encode(JSON.stringify({ type: "pin", pin: pin, name: dev })));
+    sendCtrl({ type: "pin", pin: pin, name: dev });
   });
+  $("pinInput").addEventListener("keydown", function (e) { if (e.key === "Enter") $("pinBtn").click(); });
 
   function renderQueue() {
     if (!queued.length) { $("queueWrap").style.display = "none"; return; }
@@ -331,7 +351,7 @@
     $("queueSummary").textContent = queued.length + " file(s) • " + fmtSize(tot);
     $("sendQueueBtn").textContent = "Send " + queued.length + " File(s) (" + fmtSize(tot) + ")";
     $("queueList").innerHTML = queued.map(function (f, i) {
-      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + f.name + '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn rmq" data-i="' + i + '" style="padding:5px 9px;background:rgba(251,113,133,.16);color:var(--danger);">✕</button></div>';
+      return '<div class="item"><div style="min-width:0;flex:1;"><div class="item-name">' + esc(f.name) + '</div><div class="item-meta">' + fmtSize(f.size) + '</div></div><button class="btn rmq" data-i="' + i + '" style="padding:5px 9px;background:rgba(251,113,133,.16);color:var(--danger);">✕</button></div>';
     }).join("");
   }
 
@@ -357,15 +377,16 @@
     try {
       for (var i = 0; i < batch.length; i++) {
         var f = batch[i], fid = String(Date.now()) + "_" + i;
+        $("xferDir").textContent = "Sending P2P";
         $("xferName").textContent = f.name;
-        conn.send(enc.encode(JSON.stringify({ type: "file_start", id: fid, name: f.name, size: f.size })));
+        sendCtrl({ type: "file_start", id: fid, name: f.name, size: f.size });
         var dc = conn.dataChannel;
         for (var off = 0; off < f.size; off += CH) {
           while (paused && !cancelled) await new Promise(function (r) { setTimeout(r, 120); });
-          if (cancelled) { conn.send(enc.encode(JSON.stringify({ type: "file_abort", id: fid }))); throw new Error("CANCEL"); }
+          if (cancelled) { sendCtrl({ type: "file_abort", id: fid }); throw new Error("CANCEL"); }
           while (dc && dc.bufferedAmount > 4 * 1024 * 1024) await new Promise(function (r) { setTimeout(r, 20); });
           var slice = new Uint8Array(await f.slice(off, Math.min(f.size, off + CH)).arrayBuffer());
-          conn.send(seal(slice));
+          conn.send(sealFrame(0x02, slice));
           done += slice.length;
           var dt = Math.max(0.1, (performance.now() - t0) / 1000), sp = done / dt;
           var pct = total ? Math.min(100, (done / total) * 100) : 100;
@@ -375,10 +396,12 @@
           $("xferBytes").textContent = fmtSize(done) + " / " + fmtSize(total);
           $("xferEta").textContent = sp > 0 ? Math.ceil((total - done) / sp) + "s" : "--";
         }
-        var savedPromise = new Promise(function (resolve) {
-          window.__onFileSaved = function (sid) { if (sid === fid) resolve(); };
+        var savedPromise = new Promise(function (resolve, reject) {
+          var timer = setTimeout(function () { reject(new Error("TIMEOUT")); }, 30000);
+          window.__onFileSaved = function (sid) { if (sid === fid) { clearTimeout(timer); window.__onFileAbort = null; resolve(); } };
+          window.__onFileAbort = function () { clearTimeout(timer); reject(new Error("DISCONNECTED")); };
         });
-        conn.send(enc.encode(JSON.stringify({ type: "file_end", id: fid })));
+        sendCtrl({ type: "file_end", id: fid });
         $("xferDir").textContent = "Finalizing on PC…";
         await savedPromise;
       }

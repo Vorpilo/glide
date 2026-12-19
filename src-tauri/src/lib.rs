@@ -411,6 +411,14 @@ async fn p2p_begin_file(
     size: u64,
     peer_name: String,
 ) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("Invalid transfer ID".to_string());
+    }
     let safe_name = security::sanitize_filename(&filename);
     let _ = tokio::fs::create_dir_all(&state.temp_dir).await;
     let part_path = state.temp_dir.join(format!("p2p_{}.glide-part", id));
@@ -450,6 +458,9 @@ async fn p2p_write_chunk(
         let Some(s) = uploads.get_mut(&id) else {
             return Err("Unknown P2P transfer".to_string());
         };
+        if s.received.saturating_add(data.len() as u64) > s.size {
+            return Err("Chunk exceeds declared file size".to_string());
+        }
         s.file.write_all(&data).await.map_err(|e| e.to_string())?;
         s.hasher.update(&data);
         s.received += data.len() as u64;
@@ -488,10 +499,18 @@ async fn p2p_finish_file(state: State<'_, Arc<GlideState>>, id: String) -> Resul
         hasher,
         peer_name,
         size,
+        received,
         ..
     } = sess;
     let _ = file.flush().await;
     drop(file);
+    if received != size {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(format!(
+            "Incomplete P2P transfer: received {} of {} bytes",
+            received, size
+        ));
+    }
 
     let dl_dir = state.download_dir.read().await.clone();
     let target_dir = state::resolve_save_dir(&dl_dir, &safe_name);
@@ -562,7 +581,8 @@ async fn p2p_read_chunk(
     f.seek(std::io::SeekFrom::Start(offset))
         .await
         .map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; len];
+    let capped_len = len.min(1024 * 1024);
+    let mut buf = vec![0u8; capped_len];
     let n = f.read(&mut buf).await.map_err(|e| e.to_string())?;
     buf.truncate(n);
 
@@ -720,27 +740,60 @@ async fn open_downloads_folder(state: State<'_, Arc<GlideState>>) -> Result<(), 
     Ok(())
 }
 
+async fn is_allowed_user_path(state: &GlideState, path: &Path) -> bool {
+    let Ok(canon) = tokio::fs::canonicalize(path).await else {
+        return false;
+    };
+    let dl_dir = state.download_dir.read().await.clone();
+    if let Ok(dl_canon) = tokio::fs::canonicalize(&dl_dir).await {
+        if canon.starts_with(&dl_canon) {
+            return true;
+        }
+    }
+    let transfers = state.transfers.read().await;
+    for t in transfers.iter() {
+        if let Some(ref sp) = t.saved_path {
+            if let Ok(sp_canon) = tokio::fs::canonicalize(sp).await {
+                if sp_canon == canon {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command]
-async fn open_file(path: String) -> Result<(), String> {
+async fn open_file(
+    app: tauri::AppHandle,
+    state: State<'_, Arc<GlideState>>,
+    path: String,
+) -> Result<(), String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err("File no longer exists on disk".to_string());
     }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &path])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+    if !is_allowed_user_path(&state, p).await {
+        return Err("Refusing to open path outside Glide downloads".to_string());
     }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(&path, None::<&str>)
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
-async fn reveal_in_folder(path: String) -> Result<(), String> {
+async fn reveal_in_folder(
+    state: State<'_, Arc<GlideState>>,
+    path: String,
+) -> Result<(), String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err("File no longer exists on disk".to_string());
+    }
+    if !is_allowed_user_path(&state, p).await {
+        return Err("Refusing to reveal path outside Glide downloads".to_string());
     }
     #[cfg(target_os = "windows")]
     {
