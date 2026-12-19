@@ -56,6 +56,12 @@ Glide had no root ignore rules. Local configuration could be shared accidentally
 
 Added `tests/ignore.test.mjs` to check both ignored and allowed paths with Git. Run with `node --test tests/ignore.test.mjs`. GitHub Actions verification is pending.
 
+## Keep restarted transfers visible
+
+An old cleanup timer could hide a new progress update with the same transfer ID. In `src/hooks/useGlide.ts` and `src/hooks/progressTimers.ts`, new updates cancel stale timers, and closing the view clears outstanding timers. This changes the display only.
+
+Added `tests/progress.test.mjs` to `.github/workflows/ci-check.yml` for restarts, independent transfers, repeated results and closing the view. GitHub check results are unavailable through this connection (403).
+
 ### Not fixed
 
 The wider audit and review of existing reports are still pending.
