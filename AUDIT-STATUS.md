@@ -15,3 +15,8 @@ In src-tauri/src/security.rs and e2e.rs, use the operating system random source 
 
 The new loopback test in src-tauri/src/server.rs selected a deprecated Rustls provider directly. That stopped both Windows builds at the zero-warning check in runs 50497432873 and 50497428770. The first correction also failed in run 50498006857 because Rustls 0.23.49 deprecated the implicit builder. The test now calls the same provider setup as the application and passes the registered provider to builder_with_provider. It still checks the HTTPS listener on a loopback socket. The existing ring backend and its scoped compatibility annotation remain in place. The build still treats warnings as errors. The revised test needs GitHub verification.
 
+
+## Additional dependency updates
+
+Added lucide-react 1.93.0 and walkdir 3.1.1 from Dependabot PRs #13 and #7 to the combined update. Both updates passed individually. GitHub Actions will verify the combined npm and Cargo lockfiles. The dirs upgrade remains deferred.
+
