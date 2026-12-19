@@ -154,6 +154,7 @@ export function useP2P(
       let devName = "Mobile Phone";
       let connActiveFileId: string | null = null;
       let queue: Promise<void> = Promise.resolve();
+      let sendingFile = false;
 
       conn.on("data", (raw: unknown) => {
         const bytes =
@@ -166,12 +167,24 @@ export function useP2P(
             : null;
         if (!bytes) return;
 
-        // Serialize every incoming DataChannel frame in order per connection
+        const opened = openBox(keyRef.current, bytes);
+        if (!opened || opened.length < 2) return;
+        const kind = opened[0];
+        const body = opened.subarray(1);
+        if (kind === 0x01 && pinOk && approved) {
+          try {
+            const message = JSON.parse(dec.current.decode(body));
+            if (message.type === "text_clip" && typeof message.text === "string") {
+              void invoke("receive_p2p_text_clip", { text: message.text, sender: devName }).catch(() => {});
+              return;
+            }
+          } catch {
+            return;
+          }
+        }
+
+        // Keep file writes and file-end frames ordered. Text uses its own path.
         queue = queue.then(async () => {
-          const opened = openBox(keyRef.current, bytes);
-          if (!opened || opened.length < 2) return;
-          const kind = opened[0];
-          const body = opened.subarray(1);
 
           // 0x01 = Encrypted JSON Control Frame
           if (kind === 0x01) {
@@ -225,27 +238,32 @@ export function useP2P(
               } else if (msg.type === "download_req" && msg.id) {
                 const file = outgoingRef.current.find((f) => f.id === msg.id);
                 if (!file) return;
-                const CH = 64 * 1024;
-                sendCtrl(conn, { type: "dl_start", id: file.id, name: file.filename, size: file.size });
-                const dc = conn.dataChannel;
-                try {
-                  for (let off = 0; off < file.size; off += CH) {
-                    while (dc && dc.bufferedAmount > 4 * 1024 * 1024) {
-                      await new Promise((r) => setTimeout(r, 20));
+                if (sendingFile) return;
+                sendingFile = true;
+                void (async () => {
+                  const CH = 64 * 1024;
+                  sendCtrl(conn, { type: "dl_start", id: file.id, name: file.filename, size: file.size });
+                  const dc = conn.dataChannel;
+                  try {
+                    for (let off = 0; off < file.size; off += CH) {
+                      while (conn.open && dc && dc.bufferedAmount > 256 * 1024) {
+                        await new Promise((r) => setTimeout(r, 20));
+                      }
+                      if (!conn.open) return;
+                      const want = Math.min(CH, file.size - off);
+                      const b64 = await invoke<string>("p2p_read_chunk", {
+                        fileId: file.id,
+                        offset: off,
+                        len: want,
+                        peerName: devName,
+                      });
+                      conn.send(sealFrame(0x02, b64ToBytes(b64)));
                     }
-                    const want = Math.min(CH, file.size - off);
-                    const b64 = await invoke<string>("p2p_read_chunk", {
-                      fileId: file.id,
-                      offset: off,
-                      len: want,
-                      peerName: devName,
-                    });
-                    conn.send(sealFrame(0x02, b64ToBytes(b64)));
+                    sendCtrl(conn, { type: "dl_end", id: file.id });
+                  } catch {
+                    if (conn.open) sendCtrl(conn, { type: "dl_abort", id: file.id });
                   }
-                  sendCtrl(conn, { type: "dl_end", id: file.id });
-                } catch {
-                  sendCtrl(conn, { type: "dl_abort", id: file.id });
-                }
+                })().catch(() => {}).finally(() => { sendingFile = false; });
               }
             } catch {}
             return;
@@ -318,6 +336,12 @@ export function useP2P(
     const entry = p2pPending.find((p) => p.id === id);
     if (!entry) return;
     setP2pPending((prev) => prev.filter((p) => p.id !== id));
+    if (approve && approvedConns.current.size > 0) {
+      sendCtrl(entry.conn, { type: "denied" });
+      entry.conn.close();
+      notify("Glide already has a connected phone.");
+      return;
+    }
     if (approve) {
       (entry.conn as unknown as { __setApproved?: (v: boolean) => void }).__setApproved?.(true);
       approvedConns.current.set(id, entry.conn);

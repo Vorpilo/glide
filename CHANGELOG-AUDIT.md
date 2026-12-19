@@ -137,3 +137,9 @@ The first combined run failed before compiling because the imported Cargo change
 ## Quick Text delivery
 
 Direct P2P sends now use the approved phone connection. Incoming P2P text immediately updates the Windows view and shows the phone as the sender. The Wi-Fi phone view continues refreshing text during file transfers and avoids overlapping status requests. Failed sends keep the draft. Added a regression test for Wi-Fi refresh during uploads. Device verification is pending.
+
+## Quick Text during file transfers
+
+Incoming Direct P2P text bypasses the queue for file writes. Windows sends file downloads outside that queue and keeps the channel buffer smaller. The Wi-Fi phone receives encrypted text updates over its existing WebSocket, with the status refresh as a fallback. New messages show an unread count or notice. On Windows and the Wi-Fi phone, Clear Text clears the local view. Transfer notices no longer block the text input.
+
+Removed the manual Room Locked switch. The auto-lock switch remains. Glide limits approved connections to one phone per connection mode. The published P2P phone page still needs its own changes for Clear Text and notifications. Windows and phone testing is pending.

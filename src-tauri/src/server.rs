@@ -200,10 +200,10 @@ async fn ensure_peer_registered(
         if let Some(existing) = peers.get(&client_ip) {
             existing.clone()
         } else {
-            if session_locked {
+            if session_locked || peers.values().any(|peer| peer.status == PeerStatus::Approved) {
                 return Err((
                     StatusCode::FORBIDDEN,
-                    "Session is locked by the host — new devices cannot join",
+                    "This session is locked or already has an approved phone",
                 )
                     .into_response());
             }
@@ -886,8 +886,27 @@ async fn handle_ws(socket: WebSocket, state: Arc<GlideState>, peer_id: String) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = state.ws_tx.subscribe();
 
+    let send_state = state.clone();
+    let send_peer = peer_id.clone();
     let send_task = tokio::spawn(async move {
         while let Ok(msg) = rx.recv().await {
+            let text_updated = serde_json::from_str::<serde_json::Value>(&msg)
+                .is_ok_and(|event| event["type"] == "text_updated");
+            if text_updated {
+                let approved = send_state.peers.read().await.get(&send_peer)
+                    .filter(|peer| peer.status == PeerStatus::Approved && peer.pin_verified)
+                    .map(|peer| peer.name.clone());
+                if let Some(peer_name) = approved {
+                    let clips = send_state.text_clips.read().await.clone();
+                    let payload = serde_json::json!({ "text_clips": clips, "peer_name": peer_name });
+                    let key = session_key(&send_state).await;
+                    let frame = e2e::seal(&key, payload.to_string().as_bytes());
+                    if sender.send(Message::Binary(frame.into())).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            }
             if sender.send(Message::Text(msg.into())).await.is_err() {
                 break;
             }
