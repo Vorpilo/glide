@@ -120,7 +120,7 @@ export function useP2P(
 
     peer.on("open", (id) => {
       // GitHub Pages host for Direct P2P WebRTC (works on ANY 4G/5G/Wi-Fi worldwide!)
-      const P2P_WEB_HOST = "https://vorpilo.github.io/glide/";
+      const P2P_WEB_HOST = "https://vorpilo.github.io/glide-web/";
       const url = `${P2P_WEB_HOST}#r=${encodeURIComponent(id)}&k=${bytesToB64Url(key)}`;
       setP2pUrl(url);
       setP2pReady(true);
