@@ -54,13 +54,13 @@ This document explains, in plain language, the security, reliability, and privac
 
 Glide had no root ignore rules. Local configuration could be shared accidentally and generated files could make reviews difficult. Added `.gitignore` for local environment files and build output. The example configuration and dependency lock files remain visible to Git.
 
-Added `tests/ignore.test.mjs` to check both ignored and allowed paths with Git. Run with `node --test tests/ignore.test.mjs`. GitHub Actions verification is pending.
+Added `tests/ignore.test.mjs` to check both ignored and allowed paths with Git. Run with `node --test tests/ignore.test.mjs`. See the verification section below.
 
 ## Keep restarted transfers visible
 
 An old cleanup timer could hide a new progress update with the same transfer ID. In `src/hooks/useGlide.ts` and `src/hooks/progressTimers.ts`, new updates cancel stale timers, and closing the view clears outstanding timers. This changes the display only.
 
-Added `tests/progress.test.mjs` to `.github/workflows/ci-check.yml` for restarts, independent transfers, repeated results and closing the view. GitHub check results are unavailable through this connection (403).
+Added `tests/progress.test.mjs` to `.github/workflows/ci-check.yml` for restarts, independent transfers, repeated results and closing the view. See the verification section below.
 
 ### Not fixed
 
@@ -81,6 +81,10 @@ Floating action tags could change builds unexpectedly. Pinned actions by commit 
 ## Dependabot merge checks
 
 An update could request merging before the builds finished. `.github/workflows/dependabot-auto-merge.yml` checks the PR author and update type, waits for the required workflows on the exact commit, and leaves larger updates open. It never runs code from the proposed change. A push test checks the decision with successful, missing, unfinished, skipped and failed results. The actual merge path needs a real eligible bot PR and remains unverified. No repository settings were changed.
+
+## Verification for PR #4
+
+Six runs passed, including Rust tests, Clippy, the frontend build and transfer timer tests. [GitHub checks on 563e68a](https://github.com/Vorpilo/glide/commit/563e68aa5a255ac3e92b1507e54325998929001f/checks) also covered Git history and the weekly version comparison. These results apply to the build before the final documentation update. No release was published. The temporary progress notes are now included here.
 
 ### Not fixed
 
