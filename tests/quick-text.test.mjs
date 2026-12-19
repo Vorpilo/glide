@@ -9,14 +9,19 @@ const refreshSource = html.slice(
   html.indexOf('  async function fetchStatus() {'),
 );
 
-test('text refreshes during uploads and an overlapping update queues one refresh', async () => {
+test('text refreshes during uploads and an overlapping update queues one refresh', { timeout: 2_000 }, async () => {
   const requests = [];
+  let secondRequestStarted;
+  const secondRequest = new Promise((resolve) => { secondRequestStarted = resolve; });
   const context = {
     KEY: true,
     closed: false,
     busy: true,
     fetchStatus() {
-      return new Promise((resolve) => requests.push(resolve));
+      return new Promise((resolve) => {
+        requests.push(resolve);
+        if (requests.length === 2) secondRequestStarted();
+      });
     },
   };
   runInNewContext(refreshSource, context);
@@ -26,7 +31,7 @@ test('text refreshes during uploads and an overlapping update queues one refresh
   await context.refreshStatus();
   assert.equal(requests.length, 1);
   requests[0]();
-  await Promise.resolve();
+  await secondRequest;
   assert.equal(requests.length, 2);
   requests[1]();
   await first;
