@@ -86,6 +86,12 @@ An update could request merging before the builds finished. `.github/workflows/d
 
 Six runs passed, including Rust tests, Clippy, the frontend build and transfer timer tests. [GitHub checks on 563e68a](https://github.com/Vorpilo/glide/commit/563e68aa5a255ac3e92b1507e54325998929001f/checks) also covered Git history and the weekly version comparison. These results apply to the build before the final documentation update. No release was published. The temporary progress notes are now included here.
 
+### Frontend update checks
+
+The separate Vite and React plugin upgrades conflicted during installation. The TypeScript upgrade also rejected the stylesheet import in `src/main.tsx`. Grouped Vite and its React plugin in `.github/dependabot.yml` and included Vite's browser declarations in `tsconfig.json` so TypeScript recognizes CSS. No dependency versions changed here.
+
+Verification pending on GitHub Actions. Install the paired upgrades and run `npm run build` with the new compiler. Confirm the existing stylesheet import compiles and Vite bundles the application.
+
 ### Not fixed
 
 Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.
