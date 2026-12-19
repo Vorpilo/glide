@@ -983,10 +983,20 @@ pub async fn start_local_server(state: Arc<GlideState>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         match axum_server::tls_rustls::RustlsConfig::from_pem(cert, key).await {
             Ok(cfg) => {
-                let _ = axum_server::from_tcp_rustls(listener, cfg).serve(make_svc).await;
+                match axum_server::from_tcp_rustls(listener, cfg) {
+                    Ok(server) => {
+                        if let Err(e) = server.serve(make_svc).await {
+                            eprintln!("Glide: HTTPS server stopped: {e}");
+                        }
+                    }
+                    Err(e) => eprintln!("Glide: HTTPS listener setup failed: {e}"),
+                }
                 return;
             }
-            Err(e) => eprintln!("Glide: TLS setup failed: {e}"),
+            Err(e) => {
+                eprintln!("Glide: TLS setup failed: {e}");
+                return;
+            }
         }
     }
     if let Ok(l) = TcpListener::from_std(listener) {
@@ -999,6 +1009,22 @@ mod tests {
     use super::*;
     use crate::state::OutgoingFile;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+
+    #[tokio::test]
+    async fn https_accepts_a_prebound_loopback_listener() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let provider = rustls::crypto::ring::default_provider();
+        let config = rustls::ServerConfig::builder_with_provider(provider.into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(std::sync::Arc::new(
+                rustls::server::ResolvesServerCertUsingSni::new(),
+            ));
+        let tls = axum_server::tls_rustls::RustlsConfig::from_config(config.into());
+        assert!(axum_server::from_tcp_rustls(listener, tls).is_ok());
+    }
 
     /// Boots the real server and drives it with a tweetnacl client (same crypto as the phone).
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

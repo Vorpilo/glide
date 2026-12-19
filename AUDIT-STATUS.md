@@ -3,3 +3,10 @@
 Glide needs Vite 8 and React plugin 6 together. Updating either on its own broke installation. The frontend now uses Vite 8.4.4, plugin 6.3.1 and TypeScript 7.0.2 in package.json and package-lock.json. GitHub run 50495163351 passed the combined install, audit and build. The lockfile came from that run.
 
 Check the final revision before merging. Keep optional changes separate.
+
+## Rust compatibility updates
+
+The separate rand and axum-server upgrades failed to compile because the APIs changed. Updated src-tauri/Cargo.toml and combined the Dependabot lockfile changes for rand 0.10.5, axum-server 0.9.2 and rcgen 0.14.12. The rcgen update passed in isolation. The combined build is pending.
+
+In src-tauri/src/security.rs and e2e.rs, use the operating system random source through the updated API. Generation stops if the OS cannot supply randomness. In server.rs, check the listener result before serving and stop if the configured TLS setup fails. Added tests for pairing formats and a pre-bound HTTPS listener. The existing transfer tests still run. No optional package upgrades were included.
+

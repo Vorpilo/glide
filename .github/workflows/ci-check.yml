@@ -50,7 +50,7 @@ jobs:
         working-directory: src-tauri
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Rust Clippy check
         working-directory: src-tauri
