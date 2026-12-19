@@ -182,11 +182,9 @@ fn zip_folder_sync(folder: &Path, dest_zip: &Path) -> Result<u64, String> {
         }
         if path.is_dir() {
             let _ = zip.add_directory(format!("{}/", rel), options);
-        } else if path.is_file() {
-            if zip.start_file(&rel, options).is_ok() {
-                if let Ok(mut f) = std::fs::File::open(path) {
-                    let _ = std::io::copy(&mut f, &mut zip);
-                }
+        } else if path.is_file() && zip.start_file(&rel, options).is_ok() {
+            if let Ok(mut f) = std::fs::File::open(path) {
+                let _ = std::io::copy(&mut f, &mut zip);
             }
         }
     }
