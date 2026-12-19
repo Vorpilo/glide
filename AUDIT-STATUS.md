@@ -10,3 +10,8 @@ The separate rand and axum-server upgrades failed to compile because the APIs ch
 
 In src-tauri/src/security.rs and e2e.rs, use the operating system random source through the updated API. Generation stops if the OS cannot supply randomness. In server.rs, check the listener result before serving and stop if the configured TLS setup fails. Added tests for pairing formats and a pre-bound HTTPS listener. The existing transfer tests still run. No optional package upgrades were included.
 
+
+## HTTPS listener test
+
+The new loopback test in src-tauri/src/server.rs selected a deprecated Rustls provider directly. That stopped both Windows builds at the zero-warning check in runs 50497432873 and 50497428770. The test now uses ServerConfig::builder() with the configured provider and safe protocol defaults. The listener assertion, production TLS settings and warning policy are unchanged. A fresh GitHub build must confirm the correction.
+
