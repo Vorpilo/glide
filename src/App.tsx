@@ -90,14 +90,13 @@ export default function App() {
     isDragging,
     tunnelBusy,
     toast,
-    finishedPopup,
-    setFinishedPopup,
+    receivedTextCount,
+    clearTextView,
     notify,
     cancelTransfer,
     toggleSharing,
     toggleApproval,
     toggleRequirePin,
-    toggleSessionLock,
     toggleSingleUseLock,
     switchUniversalMode,
     rotateSession,
@@ -118,6 +117,10 @@ export default function App() {
   } = useGlide();
 
   const [tab, setTab] = useState<"drop" | "activity" | "text">("drop");
+  const [seenTextCount, setSeenTextCount] = useState(0);
+  useEffect(() => {
+    if (tab === "text") setSeenTextCount(receivedTextCount);
+  }, [tab, receivedTextCount]);
   const [draftText, setDraftText] = useState("");
   const textSendPending = useRef(false);
   const [pcNameDraft, setPcNameDraft] = useState("");
@@ -456,16 +459,6 @@ export default function App() {
                 aria-label="Toggle single use lock"
               />
             </div>
-            <div className="shield-row">
-              <span className="shield-label">
-                <Lock size={14} color={info?.session_locked ? "#fb7185" : "#94a3b8"} /> Room Locked
-              </span>
-              <button
-                className={`toggle ${info?.session_locked ? "on" : ""}`}
-                onClick={toggleSessionLock}
-                aria-label="Toggle room lock"
-              />
-            </div>
             <div className="chips">
               <span className="chip">E2E XSalsa20-Poly1305</span>
               <span className="chip">TLS 1.3</span>
@@ -629,7 +622,11 @@ export default function App() {
                 <History size={14} /> History ({transfers.length})
               </button>
               <button className={`tab ${tab === "text" ? "active" : ""}`} onClick={() => setTab("text")}>
-                <MessageSquare size={14} /> Quick Text
+                <MessageSquare size={14} /> Quick Text{receivedTextCount > seenTextCount && (
+                  <span className="chip" aria-label={`${receivedTextCount - seenTextCount} unread messages`}>
+                    {receivedTextCount - seenTextCount}
+                  </span>
+                )}
               </button>
             </div>
             <div style={{ display: "flex", gap: 6 }}>
@@ -835,6 +832,9 @@ export default function App() {
                   </button>
                 </div>
 
+                {texts.length > 0 && (
+                  <button className="btn" onClick={clearTextView}>Clear Text</button>
+                )}
                 {texts.length > 0 ? (
                   texts.map((clip) => (
                     <div key={clip.id} className="list-item">
@@ -1014,25 +1014,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ---------------- Transfer Finished Popup ---------------- */}
-      {finishedPopup && (
-        <div className="modal-overlay" onClick={() => setFinishedPopup(null)}>
-          <div className="modal neutral" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" style={{ maxWidth: 380, textAlign: "center" }}>
-            <div style={{ width: 52, height: 52, margin: "0 auto 12px", borderRadius: "50%", background: "rgba(52, 211, 153, 0.16)", border: "2px solid var(--ok)", display: "grid", placeItems: "center", color: "var(--ok)" }}>
-              <Check size={26} strokeWidth={3} />
-            </div>
-            <h3 style={{ color: "var(--ok)" }}>Upload Finished!</h3>
-            <p style={{ marginTop: 6 }}>{finishedPopup}</p>
-            <div className="modal-actions" style={{ justifyContent: "center" }}>
-              <button className="btn btn-primary" onClick={() => setFinishedPopup(null)} style={{ minWidth: 110 }}>
-                OK
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

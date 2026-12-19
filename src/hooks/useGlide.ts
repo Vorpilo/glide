@@ -77,7 +77,7 @@ export function useGlide() {
   const [isDragging, setIsDragging] = useState(false);
   const [tunnelBusy, setTunnelBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [finishedPopup, setFinishedPopup] = useState<string | null>(null);
+  const [receivedTextCount, setReceivedTextCount] = useState(0);
   const [autoSwitchDrop, setAutoSwitchDrop] = useState(0);
 
   const notify = useCallback((msg: string) => {
@@ -160,7 +160,7 @@ export function useGlide() {
           rec.direction === "incoming"
             ? `Received "${rec.filename}" from ${rec.peer_name}`
             : `Sent "${rec.filename}" to ${rec.peer_name}`;
-        setFinishedPopup(label);
+        notify(label);
         playChime();
         if (rec.direction === "incoming" && isTauri()) {
           try {
@@ -183,6 +183,8 @@ export function useGlide() {
 
       await add<TextClip>("glide:text-received", (clip) => {
         setTexts((prev) => [clip, ...prev]);
+        setReceivedTextCount((count) => count + 1);
+        playChime();
         notify(`New text from ${clip.sender}`);
       });
 
@@ -261,14 +263,6 @@ export function useGlide() {
     if (!isTauri()) return setInfo({ ...info, require_pin: next });
     setInfo(await invoke<ServerInfo>("set_require_pin", { require: next }));
     notify(next ? "6-digit PIN required for remote visitors" : "Remote PIN gate disabled");
-  };
-
-  const toggleSessionLock = async () => {
-    if (!info) return;
-    const next = !info.session_locked;
-    if (!isTauri()) return setInfo({ ...info, session_locked: next });
-    setInfo(await invoke<ServerInfo>("set_session_locked", { locked: next }));
-    notify(next ? "Room locked — new visitors are blocked" : "Room unlocked — new devices can request to join");
   };
 
   const toggleSingleUseLock = async () => {
@@ -456,14 +450,13 @@ export function useGlide() {
     isDragging,
     tunnelBusy,
     toast,
-    finishedPopup,
-    setFinishedPopup,
+    receivedTextCount,
+    clearTextView: () => setTexts([]),
     notify,
     cancelTransfer,
     toggleSharing,
     toggleApproval,
     toggleRequirePin,
-    toggleSessionLock,
     toggleSingleUseLock,
     switchUniversalMode,
     rotateSession,

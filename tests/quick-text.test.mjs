@@ -36,3 +36,32 @@ test('text refreshes during uploads and an overlapping update queues one refresh
   requests[1]();
   await first;
 });
+
+test('phone text alerts only once and clearing does not hide future messages', () => {
+  const source = html.slice(
+    html.indexOf('  var knownTextIds = new Set();'),
+    html.indexOf('  function renderTexts(clips) {'),
+  );
+  let clear;
+  let visible;
+  const alerts = [];
+  const context = {
+    $: () => ({ addEventListener: (_, callback) => { clear = callback; } }),
+    renderTexts: (clips) => { visible = Array.from(clips, (clip) => clip.id); },
+    toast: (message) => alerts.push(message),
+    playNotice: () => {},
+  };
+  runInNewContext(source, context);
+  const old = { id: 'old', sender: 'PC' };
+  const incoming = { id: 'new', sender: 'PC' };
+  context.updateTexts([old], 'Phone');
+  context.updateTexts([incoming, old], 'Phone');
+  context.updateTexts([incoming, old], 'Phone');
+  assert.equal(alerts.length, 1);
+  clear();
+  context.updateTexts([incoming, old], 'Phone');
+  assert.deepEqual(visible, []);
+  context.updateTexts([{ id: 'next', sender: 'PC' }, incoming, old], 'Phone');
+  assert.deepEqual(visible, ['next']);
+  assert.equal(alerts.length, 2);
+});

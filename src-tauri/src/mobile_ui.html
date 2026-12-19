@@ -209,6 +209,7 @@
 
     <div class="card">
       <div class="section-title">Quick text &amp; links</div>
+      <button class="btn" id="clearTextBtn" type="button">Clear Text</button>
       <div class="text-row" style="margin-bottom:12px;">
         <textarea id="textInput" rows="1" placeholder="Paste a link or note to send to PC…"></textarea>
         <button class="btn" id="sendTextBtn">Send</button>
@@ -226,15 +227,7 @@
     </div>
   </div>
 </div>
-<div id="doneModal" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(5,4,18,.72);backdrop-filter:blur(6px);place-items:center;padding:20px;">
-  <div class="card center" style="max-width:340px;width:100%;margin:0;border-color:rgba(52,211,153,.45);">
-    <div style="width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:rgba(52,211,153,.16);border:2px solid var(--ok);display:grid;place-items:center;font-size:26px;color:var(--ok);">✓</div>
-    <h2 style="margin:0 0 6px;font-size:18px;color:var(--ok);">Upload Finished!</h2>
-    <p id="doneMsg" class="sub" style="margin:0 0 16px;">Your files were encrypted and saved to your PC.</p>
-    <button class="btn" id="doneOkBtn" style="width:100%;padding:11px;">OK</button>
-  </div>
-</div>
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status"></div>
 
 <script>/*__NACL__*/</script>
 <script>
@@ -307,6 +300,31 @@
     if (s < 60) return Math.ceil(s) + "s";
     return Math.floor(s / 60) + "m " + Math.ceil(s % 60) + "s";
   }
+  var noticeAudio;
+  function enableNoticeAudio() {
+    try {
+      var Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      if (!noticeAudio) noticeAudio = new Audio();
+      if (noticeAudio.state !== "running") noticeAudio.resume().catch(function () {});
+    } catch (e) {}
+  }
+  document.addEventListener("pointerdown", enableNoticeAudio, { once: true });
+
+  function playNotice() {
+    if (!noticeAudio || noticeAudio.state !== "running") return;
+    var now = noticeAudio.currentTime;
+    var tone = noticeAudio.createOscillator();
+    var volume = noticeAudio.createGain();
+    tone.frequency.value = 880;
+    volume.gain.setValueAtTime(0.08, now);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    tone.connect(volume);
+    volume.connect(noticeAudio.destination);
+    tone.start(now);
+    tone.stop(now + 0.22);
+  }
+
   var toastTimer;
   function toast(msg) {
     var t = $("toast"); t.textContent = msg; t.style.display = "block";
@@ -383,6 +401,7 @@
     }
   }
 
+  var textPushVersion = 0;
   var statusFails = 0;
   var statusRefreshRunning = false;
   var statusRefreshQueued = false;
@@ -404,6 +423,7 @@
   }
 
   async function fetchStatus() {
+    var textVersionAtRequest = textPushVersion;
     var res;
     try {
       res = await fetch("/api/status" + qs);
@@ -435,7 +455,7 @@
       if (data.status === "approved") {
         setPill("Encrypted • Approved", "");
         if (!busy) renderOutgoing(data.outgoing_files || []);
-        renderTexts(data.text_clips || []);
+        if (textVersionAtRequest === textPushVersion) updateTexts(data.text_clips || [], data.peer_name);
       } else if (data.status === "pin_required") setPill("PIN Required", "pending");
       else if (data.status === "denied") setPill("Denied", "denied");
       else setPill("Awaiting approval", "pending");
@@ -458,6 +478,28 @@
         '</div></div><button class="btn dl" data-id="' + esc(f.id) + '" data-name="' + esc(f.filename) + '">Download</button></div>';
     }).join("");
   }
+  var knownTextIds = new Set();
+  var clearedTextIds = new Set();
+  var textHistoryLoaded = false;
+  function updateTexts(clips, peerName) {
+    var incoming = false;
+    for (var clip of clips) {
+      if (textHistoryLoaded && !knownTextIds.has(clip.id) && clip.sender !== peerName) incoming = true;
+      knownTextIds.add(clip.id);
+    }
+    textHistoryLoaded = true;
+    renderTexts(clips.filter(function (clip) { return !clearedTextIds.has(clip.id); }));
+    if (incoming) {
+      toast("New Quick Text from PC");
+      playNotice();
+    }
+  }
+
+  $("clearTextBtn").addEventListener("click", function () {
+    for (var id of knownTextIds) clearedTextIds.add(id);
+    renderTexts([]);
+  });
+
   function renderTexts(clips) {
     var el = $("textList");
     if (!clips.length) { el._clips = []; el.innerHTML = '<p class="sub" style="margin:0;">No text clips yet.</p>'; return; }
@@ -504,9 +546,7 @@
     $("xferDir").textContent = "Cancelling…";
   });
 
-  $("doneOkBtn").addEventListener("click", function () {
-    $("doneModal").style.display = "none";
-  });
+
 
   async function waitIfPaused() {
     while (xferPaused && !xferCancelled) {
@@ -553,10 +593,8 @@
         }
         activeUploadId = null;
       }
-      $("doneMsg").textContent = files.length === 1
-        ? files[0].name + " was encrypted & saved to your PC."
-        : files.length + " files were encrypted & saved to your PC.";
-      $("doneModal").style.display = "grid";
+      toast(files.length === 1 ? files[0].name + " saved to your PC" : files.length + " files saved to your PC");
+      playNotice();
       progEnd(800);
     } catch (e) {
       if (activeUploadId) {
@@ -598,6 +636,7 @@
       document.body.appendChild(a); a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
       toast("Received & decrypted ✓");
+      playNotice();
       progEnd(1600);
     } catch (e) {
       toast("Download failed: " + (e.message || e));
@@ -721,8 +760,22 @@
     if (closed || !KEY) return;
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
     var ws = new WebSocket(proto + "//" + location.host + "/ws" + qs);
-    ws.onopen = function () { wsMisses = 0; };
+    ws.binaryType = "arraybuffer";
+    ws.onopen = function () { wsMisses = 0; refreshStatus(); };
     ws.onmessage = function (ev) {
+      if (closed || !KEY) return;
+      if (ev.data instanceof ArrayBuffer) {
+        try {
+          var payload = openJson(ev.data);
+          if (Array.isArray(payload.text_clips)) {
+            textPushVersion++;
+            updateTexts(payload.text_clips, payload.peer_name);
+            return;
+          }
+        } catch (e) {}
+        refreshStatus();
+        return;
+      }
       try {
         var msg = JSON.parse(ev.data);
         if (msg.type === "host_shutdown" || msg.type === "session_rotated") {

@@ -142,6 +142,9 @@ async fn set_peer_status(
     let mut denied_ip: Option<String> = None;
     {
         let mut peers = state.peers.write().await;
+        if approve && peers.values().any(|peer| peer.id != peer_id && peer.status == PeerStatus::Approved) {
+            return Err("Glide already has an approved phone".to_string());
+        }
         if let Some(peer) = peers.get_mut(&peer_id) {
             peer.status = if approve {
                 PeerStatus::Approved
