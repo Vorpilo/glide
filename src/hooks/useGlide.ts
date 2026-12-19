@@ -35,13 +35,13 @@ const DEMO_INFO: ServerInfo = {
   session_locked: false,
   single_use_lock: true,
   device_name: "Windows PC",
-  download_dir: "C:\\Users\\Vorpilo\\Downloads\\Glide",
+  download_dir: "C:\\Users\\Demo\\Downloads\\Glide",
 };
 
 const DEMO_TRANSFERS: TransferRecord[] = [
-  { id: "d1", filename: "IMG_2041.jpg", size: 3482112, direction: "incoming", peer_name: "iPhone", sha256: "9f2c61aa00b1", saved_path: "C:\\Users\\Vorpilo\\Downloads\\Glide\\IMG_2041.jpg", timestamp: "" },
-  { id: "d2", filename: "Trip video.mp4", size: 182000000, direction: "incoming", peer_name: "iPhone", sha256: "a41be20c77d9", saved_path: "C:\\Users\\Vorpilo\\Downloads\\Glide\\Trip video.mp4", timestamp: "" },
-  { id: "d3", filename: "Invoice.pdf", size: 412000, direction: "outgoing", peer_name: "iPhone", sha256: "77aa10e5c3d2", saved_path: "C:\\Users\\Vorpilo\\Documents\\Invoice.pdf", timestamp: "" },
+  { id: "d1", filename: "IMG_2041.jpg", size: 3482112, direction: "incoming", peer_name: "iPhone", sha256: "9f2c61aa00b1", saved_path: "C:\\Users\\Demo\\Downloads\\Glide\\IMG_2041.jpg", timestamp: "" },
+  { id: "d2", filename: "Trip video.mp4", size: 182000000, direction: "incoming", peer_name: "iPhone", sha256: "a41be20c77d9", saved_path: "C:\\Users\\Demo\\Downloads\\Glide\\Trip video.mp4", timestamp: "" },
+  { id: "d3", filename: "Invoice.pdf", size: 412000, direction: "outgoing", peer_name: "iPhone", sha256: "77aa10e5c3d2", saved_path: "C:\\Users\\Demo\\Documents\\Invoice.pdf", timestamp: "" },
 ];
 
 function playChime() {

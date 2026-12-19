@@ -182,11 +182,9 @@ fn zip_folder_sync(folder: &Path, dest_zip: &Path) -> Result<u64, String> {
         }
         if path.is_dir() {
             let _ = zip.add_directory(format!("{}/", rel), options);
-        } else if path.is_file() {
-            if zip.start_file(&rel, options).is_ok() {
-                if let Ok(mut f) = std::fs::File::open(path) {
-                    let _ = std::io::copy(&mut f, &mut zip);
-                }
+        } else if path.is_file() && zip.start_file(&rel, options).is_ok() {
+            if let Ok(mut f) = std::fs::File::open(path) {
+                let _ = std::io::copy(&mut f, &mut zip);
             }
         }
     }
@@ -282,7 +280,18 @@ async fn remove_shared_file(
     state: State<'_, Arc<GlideState>>,
     file_id: String,
 ) -> Result<Vec<OutgoingFile>, String> {
-    state.outgoing_files.write().await.remove(&file_id);
+    let removed = state.outgoing_files.write().await.remove(&file_id);
+    if let Some(entry) = removed {
+        let p = Path::new(&entry.path);
+        let is_temp_zip = p.starts_with(&state.temp_dir)
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("zip"))
+                .unwrap_or(false);
+        if is_temp_zip {
+            let _ = tokio::fs::remove_file(p).await;
+        }
+    }
     state.broadcast_ws("outgoing_updated");
     let all: Vec<OutgoingFile> = state.outgoing_files.read().await.values().cloned().collect();
     Ok(all)
@@ -709,7 +718,7 @@ fn apply_os_context_menu(active: bool) {
 /// Automatically activates or removes `Send to > Glide` based on whether a phone is connected.
 #[tauri::command]
 async fn sync_context_menu_live(has_connected_phone: bool) -> Result<(), String> {
-    apply_os_context_menu(has_connected_phone);
+    let _ = tokio::task::spawn_blocking(move || apply_os_context_menu(has_connected_phone)).await;
     Ok(())
 }
 
@@ -879,12 +888,18 @@ pub fn run() {
                         }
                     }
                     "quit" => {
-                        apply_os_context_menu(false);
-                        let st = app.state::<Arc<GlideState>>();
-                        st.broadcast_ws("host_shutdown");
-                        let _ = app.emit("glide:host-shutdown", ());
-                        std::thread::sleep(std::time::Duration::from_millis(260));
-                        app.exit(0);
+                        let st = app.state::<Arc<GlideState>>().inner().clone();
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = tokio::task::spawn_blocking(|| apply_os_context_menu(false)).await;
+                            st.broadcast_ws("host_shutdown");
+                            let _ = app_handle.emit("glide:host-shutdown", ());
+                            if let Some(tunnel) = st.tunnel.lock().await.take() {
+                                tunnel.stop().await;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(260)).await;
+                            app_handle.exit(0);
+                        });
                     }
                     _ => {}
                 })

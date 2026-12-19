@@ -157,7 +157,7 @@ async fn verify_token_and_network(
 
     let rate_ip: std::net::IpAddr = client_ip.parse().unwrap_or(addr.ip());
     {
-        let mut limiter = state.rate_limiter.lock().unwrap();
+        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
         if limiter.is_blocked(rate_ip) {
             return Err((StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts"));
         }
@@ -165,11 +165,15 @@ async fn verify_token_and_network(
     let expected = state.session_token.read().await.clone();
     let provided = token.unwrap_or("");
     if !constant_time_eq(provided, &expected) {
-        let mut limiter = state.rate_limiter.lock().unwrap();
+        let mut limiter = state.rate_limiter.lock().unwrap_or_else(|e| e.into_inner());
         limiter.record_failure(rate_ip);
         return Err((StatusCode::UNAUTHORIZED, "Invalid or expired Glide token"));
     }
-    state.rate_limiter.lock().unwrap().clear_ip(rate_ip);
+    state
+        .rate_limiter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear_ip(rate_ip);
     Ok((client_ip, country, via_tunnel))
 }
 
@@ -327,6 +331,7 @@ async fn status_handler(
     bin(e2e::seal(&key, body.to_string().as_bytes()))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn emit_progress(
     state: &Arc<GlideState>,
     id: &str,
@@ -357,8 +362,20 @@ async fn emit_progress(
         .await;
 }
 
-async fn abort_upload(state: &Arc<GlideState>, id: &str) {
-    let removed = state.uploads.lock().await.remove(id);
+async fn abort_upload(
+    state: &Arc<GlideState>,
+    id: &str,
+    peer_ip: std::net::IpAddr,
+) -> Result<(), Response> {
+    let removed = {
+        let mut uploads = state.uploads.lock().await;
+        if let Some(s) = uploads.get(id) {
+            if s.peer_ip != peer_ip {
+                return Err((StatusCode::FORBIDDEN, "Not your upload").into_response());
+            }
+        }
+        uploads.remove(id)
+    };
     if let Some(s) = removed {
         let UploadSession {
             file,
@@ -386,6 +403,7 @@ async fn abort_upload(state: &Arc<GlideState>, id: &str) {
         )
         .await;
     }
+    Ok(())
 }
 
 async fn upload_init(
@@ -464,7 +482,9 @@ async fn upload_abort(
     if let Err(r) = authorize(&state, addr, &headers, query.t.as_deref(), true).await {
         return r;
     }
-    abort_upload(&state, &id).await;
+    if let Err(r) = abort_upload(&state, &id, addr.ip()).await {
+        return r;
+    }
     StatusCode::OK.into_response()
 }
 
@@ -479,13 +499,22 @@ async fn upload_chunk(
     if let Err(r) = authorize(&state, addr, &headers, query.t.as_deref(), true).await {
         return r;
     }
+    {
+        let uploads = state.uploads.lock().await;
+        let Some(s) = uploads.get(&id) else {
+            return (StatusCode::NOT_FOUND, "Unknown upload").into_response();
+        };
+        if s.peer_ip != addr.ip() {
+            return (StatusCode::FORBIDDEN, "Not your upload").into_response();
+        }
+    }
     let key = session_key(&state).await;
     let Some(pt) = e2e::open(&key, &body) else {
-        abort_upload(&state, &id).await;
+        let _ = abort_upload(&state, &id, addr.ip()).await;
         return (StatusCode::BAD_REQUEST, "Decryption failed").into_response();
     };
     if pt.len() < 5 {
-        abort_upload(&state, &id).await;
+        let _ = abort_upload(&state, &id, addr.ip()).await;
         return (StatusCode::BAD_REQUEST, "Malformed chunk").into_response();
     }
     let index = u32::from_be_bytes([pt[0], pt[1], pt[2], pt[3]]);
@@ -547,7 +576,7 @@ async fn upload_chunk(
 
     match outcome {
         Outcome::Fail(code, msg) => {
-            abort_upload(&state, &id).await;
+            let _ = abort_upload(&state, &id, addr.ip()).await;
             (code, msg).into_response()
         }
         Outcome::Continue => {
@@ -638,7 +667,7 @@ async fn download_meta(
     };
     let size = meta.len();
     let chunk_size = if peer.via_tunnel { CHUNK_MOBILE } else { CHUNK_LAN };
-    let chunks = std::cmp::max(1, (size + chunk_size - 1) / chunk_size);
+    let chunks = std::cmp::max(1, size.div_ceil(chunk_size));
 
     let tid = uuid::Uuid::new_v4().to_string();
     state.downloads.lock().await.insert(
@@ -687,7 +716,7 @@ async fn download_chunk(
     };
     let size = meta.len();
     let chunk_size = if peer.via_tunnel { CHUNK_MOBILE } else { CHUNK_LAN };
-    let chunks = std::cmp::max(1, (size + chunk_size - 1) / chunk_size);
+    let chunks = std::cmp::max(1, size.div_ceil(chunk_size));
     if (index as u64) >= chunks {
         return (StatusCode::BAD_REQUEST, "Chunk out of range").into_response();
     }
@@ -810,7 +839,11 @@ async fn verify_pin_handler(
     let expected = state.pairing_pin.read().await.clone();
     if !constant_time_eq(req.pin.trim(), &expected) {
         let rate_ip: std::net::IpAddr = peer.ip.parse().unwrap_or(addr.ip());
-        state.rate_limiter.lock().unwrap().record_failure(rate_ip);
+        state
+            .rate_limiter
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_failure(rate_ip);
         return (StatusCode::UNAUTHORIZED, "Incorrect 6-digit PIN").into_response();
     }
     {

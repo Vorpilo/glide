@@ -1,0 +1,51 @@
+# Glide Security & Launch-Readiness Audit Changelog
+
+This document explains, in plain language, the security, reliability, and privacy improvements made during the pre-launch hardening audit of **Glide**.
+
+---
+
+## 1. Prevented One Connected Device from Cancelling Another Device's Upload
+
+- **Problem in simple words:** When a phone was uploading a file to the PC, the server did not always check whether a "cancel upload" request or a corrupted file chunk came from the same phone that started the upload. Also, if a background error happened inside the failed-login tracker, the server could crash instead of recovering.
+- **Why this could be harmful:** If multiple devices were connected at the same time, one device could accidentally or maliciously cancel another device's active file transfer. A crash in the failed-login tracker could stop the local server until the app was restarted.
+- **What changed & which file:** Updated [`src-tauri/src/server.rs`](src-tauri/src/server.rs) so both upload cancellation (`upload_abort`) and incoming file chunks (`upload_chunk`) verify that the requesting device owns the upload before making changes or aborting on a decryption error. Replaced rigid `.unwrap()` lock calls on the rate limiter with safe lock recovery (`.unwrap_or_else(|e| e.into_inner())`).
+- **How it was confirmed:** Verified by automated Rust compiler checks (`cargo check`), linter checks (`cargo clippy`), and the end-to-end encrypted transfer test suite (`cargo test`) in GitHub Actions.
+
+---
+
+## 2. Hardened Link Threat Detection & Added Automated Security Tests
+
+- **Problem in simple words:** Glide's built-in link scanner checks shared text messages for dangerous links (like direct `.exe` installers or raw public IP addresses). Previously, adding a `#` anchor to the end of a link (for example, `https://example.com/setup.exe#readme`) could hide the `.exe` ending from the scanner. Also, valid private network addresses in the `172.16.0.0–172.31.255.255` range were mistakenly flagged as dangerous public IPs.
+- **Why this could be harmful:** A malicious link could bypass the dangerous-file warning by appending `#something`, while harmless corporate or home router links on `172.16.x.x` networks showed false warnings.
+- **What changed & which file:** Updated [`src-tauri/src/security.rs`](src-tauri/src/security.rs) so `analyze_text_links` strips both `?` query strings and `#` fragments before checking file extensions, and uses the built-in RFC 1918 private network check (`is_private_lan_ip`, covering `172.16.0.0/12`). Added automated Rust unit tests for both `sanitize_filename` and `analyze_text_links`.
+- **How it was confirmed:** Confirmed via `cargo test` in GitHub Actions, which runs the new unit tests for path traversal, Windows reserved filenames, `#` fragment bypasses, and private vs. public IP handling.
+
+---
+
+## 3. Fixed Temporary Zip Disk Leaks, Clean Tunnel Shutdown, and UI Responsiveness
+
+- **Problem in simple words:**
+  1. When you shared a folder with your phone, Glide created a temporary `.zip` file behind the scenes. Removing that folder from the share list removed it from the screen, but left the temporary `.zip` file sitting on your hard drive.
+  2. Quitting Glide from the system tray exited immediately without cleanly stopping an active Universal Mode tunnel.
+  3. Updating the Windows right-click "Send with Glide" menu ran directly on the app's background worker thread, which could briefly stall other background tasks.
+- **Why this could be harmful:** Sharing large folders repeatedly could silently waste gigabytes of disk space; leaving a tunnel process orphaned on quit could leave background network processes running; blocking worker threads can cause UI hiccups.
+- **What changed & which file:** Updated [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs) so `remove_shared_file` safely deletes temporary `.zip` files inside Glide's temp folder (never touching your original files), the tray "Quit Glide" action cleanly stops `state.tunnel` before exiting, and `apply_os_context_menu` runs inside `tokio::task::spawn_blocking`.
+- **How it was confirmed:** Confirmed via zero-warning Rust compilation (`cargo check`), Clippy linting (`cargo clippy`), and automated tests (`cargo test`) in GitHub Actions.
+
+---
+
+## 4. Removed Personal Username from Demo Preview Paths
+
+- **Problem in simple words:** The browser design-preview mode contained example file paths referencing a personal Windows username (`Vorpilo`).
+- **Why this could be harmful:** Exposing personal usernames in source code leaks unnecessary personal details and looks unpolished for public distribution.
+- **What changed & which file:** Updated [`src/hooks/useGlide.ts`](src/hooks/useGlide.ts) to replace `Vorpilo` with a generic `Demo` username in the mock preview paths.
+- **How it was confirmed:** Confirmed via frontend TypeScript type-checking and production build (`npm run build`) in GitHub Actions.
+
+---
+
+## 5. Strengthened Automated Security & Quality Checks (CI)
+
+- **Problem in simple words:** The automated pull-request check workflow did not restrict its GitHub token permissions, did not audit JavaScript packages for known high-severity vulnerabilities, did not run a full frontend production build or Rust Clippy linter, and did not scan for accidentally committed secrets.
+- **Why this could be harmful:** Vulnerable packages, lint issues, broken production bundles, or accidental API keys could slip into the main branch unnoticed.
+- **What changed & which file:** Updated [`.github/workflows/ci-check.yml`](.github/workflows/ci-check.yml) to enforce least-privilege `permissions: contents: read`, run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `cargo check --all-targets` with `-D warnings`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and a lightweight secret-pattern scan. *(Note: GitHub CodeQL was intentionally not added because this repository is private on GitHub Free, where CodeQL requires GitHub Advanced Security.)*
+- **How it was confirmed:** Confirmed by running the updated workflow live on this pull request in GitHub Actions until every step passed green.
