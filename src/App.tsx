@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -104,6 +104,7 @@ export default function App() {
     decidePeer,
     removeOutgoing,
     sendText,
+    addSentText,
     openDownloads,
     openFile,
     revealInFolder,
@@ -118,6 +119,7 @@ export default function App() {
 
   const [tab, setTab] = useState<"drop" | "activity" | "text">("drop");
   const [draftText, setDraftText] = useState("");
+  const textSendPending = useRef(false);
   const [pcNameDraft, setPcNameDraft] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -158,7 +160,7 @@ export default function App() {
     checkForUpdates(true);
   }, []);
 
-  const { p2pUrl, p2pSafetyCode, p2pReady, p2pPending, p2pConnected, decideP2PPeer } = useP2P(
+  const { p2pUrl, p2pSafetyCode, p2pReady, p2pPending, p2pConnected, decideP2PPeer, sendP2PText } = useP2P(
     p2pMode,
     info?.local_ip ?? "",
     info?.port ?? 0,
@@ -241,9 +243,28 @@ export default function App() {
   };
 
   const handleSendText = async () => {
-    if (!draftText.trim()) return;
-    await sendText(draftText);
-    setDraftText("");
+    const text = draftText.trim();
+    if (!text || textSendPending.current) return;
+    if (new TextEncoder().encode(text).length > 20_000) {
+      notify("Quick Text messages can be up to 20 KB.");
+      return;
+    }
+    textSendPending.current = true;
+    try {
+      if (p2pMode) {
+        const sender = info?.device_name || "Windows PC";
+        const unavailable = sendP2PText(text, sender);
+        addSentText(text, sender);
+        notify(unavailable ? "Text sent to connected phones. Some phones were unavailable." : "Text sent over Direct P2P");
+      } else {
+        await sendText(text);
+      }
+      setDraftText((current) => current === draftText ? "" : current);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    } finally {
+      textSendPending.current = false;
+    }
   };
 
   const runDelete = async (withFiles: boolean) => {

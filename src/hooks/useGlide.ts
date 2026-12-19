@@ -370,6 +370,11 @@ export function useGlide() {
     setOutgoing(await invoke<OutgoingFile[]>("remove_shared_file", { fileId }));
   };
 
+  const addSentText = (text: string, sender: string) => {
+    const clip = { id: globalThis.crypto.randomUUID(), text, sender, timestamp: new Date().toISOString() };
+    setTexts((previous) => [clip, ...previous]);
+  };
+
   const sendText = async (text: string) => {
     if (!text.trim()) return;
     if (!isTauri()) {
@@ -379,8 +384,9 @@ export function useGlide() {
       ]);
       return;
     }
-    setTexts(await invoke<TextClip[]>("send_text_clip", { text }));
-    notify("Text pushed to your phone");
+    const clip = await invoke<TextClip>("send_text_clip", { text });
+    setTexts((previous) => [clip, ...previous]);
+    notify("Text sent over Wi-Fi");
   };
 
   const cancelTransfer = async (transferId: string) => {
@@ -464,6 +470,7 @@ export function useGlide() {
     decidePeer,
     removeOutgoing,
     sendText,
+    addSentText,
     openDownloads,
     openFile,
     revealInFolder,
