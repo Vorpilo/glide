@@ -133,3 +133,7 @@ Verify Rust tests, real browser pairing, manual code comparison, rotation and re
 Updated lucide-react to 1.94.0, TypeScript to 7.1.2, and zip to 9.10.0. The candidate install, builds, and tests passed in Windows run 50502106183. The final branch keeps dirs 7.0.0 from main. GitHub will verify these lockfiles together again.
 
 The first combined run failed before compiling because the imported Cargo changes referenced a dependency version removed on main. Rebuilt the lockfile change from main, retained its transitive dependencies, and checked every dependency reference. GitHub will verify the result with Cargo's locked build.
+
+## Quick Text delivery
+
+Direct P2P sends now use the approved phone connection. Incoming P2P text immediately updates the Windows view and shows the phone as the sender. The Wi-Fi phone view continues refreshing text during file transfers and avoids overlapping status requests. Failed sends keep the draft. Added a regression test for Wi-Fi refresh during uploads. Device verification is pending.

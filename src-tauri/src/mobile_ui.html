@@ -384,15 +384,33 @@
   }
 
   var statusFails = 0;
+  var statusRefreshRunning = false;
+  var statusRefreshQueued = false;
   async function refreshStatus() {
-    if (!KEY || busy || closed) return;
+    if (!KEY || closed) return;
+    if (statusRefreshRunning) {
+      statusRefreshQueued = true;
+      return;
+    }
+    statusRefreshRunning = true;
+    try {
+      do {
+        statusRefreshQueued = false;
+        await fetchStatus();
+      } while (statusRefreshQueued && KEY && !closed);
+    } finally {
+      statusRefreshRunning = false;
+    }
+  }
+
+  async function fetchStatus() {
     var res;
     try {
       res = await fetch("/api/status" + qs);
       statusFails = 0;
     } catch (e) {
       // Only count failures while the tab is visible (never while Android file picker is open)
-      if (document.visibilityState === "visible") {
+      if (!busy && document.visibilityState === "visible") {
         statusFails++;
         if (statusFails >= 3) {
           lockSessionClosed();
@@ -409,6 +427,7 @@
     }
     try {
       var data = openJson(await res.arrayBuffer());
+      if (closed || !KEY) return;
       $("pinCard").style.display = data.status === "pin_required" ? "block" : "none";
       $("pendingCard").style.display = data.status === "pending" ? "block" : "none";
       $("deniedCard").style.display = data.status === "denied" ? "block" : "none";
@@ -441,7 +460,7 @@
   }
   function renderTexts(clips) {
     var el = $("textList");
-    if (!clips.length) { el.innerHTML = '<p class="sub" style="margin:0;">No text clips yet.</p>'; return; }
+    if (!clips.length) { el._clips = []; el.innerHTML = '<p class="sub" style="margin:0;">No text clips yet.</p>'; return; }
     el.innerHTML = clips.map(function (c, i) {
       var badge = "";
       if (c.link_risk === "danger") badge = '<div class="item-meta" style="color:var(--danger);font-weight:700;">⚠️ Danger: ' + esc(c.link_reason || "Suspicious link") + '</div>';
@@ -590,11 +609,28 @@
 
   // ------------------------------------------------------------ text
   async function sendText() {
-    var input = $("textInput"), text = input.value.trim();
-    if (!text) return;
-    var r = await fetch("/api/text" + qs, { method: "POST", body: sealJson({ text: text }) });
-    if (r.ok) { input.value = ""; toast("Sent to PC (encrypted)"); refreshStatus(); }
-    else toast("Failed: " + (await r.text()));
+    var input = $("textInput"), button = $("sendTextBtn"), draft = input.value;
+    var text = draft.trim();
+    if (!text || button.disabled || !KEY || closed) return;
+    if (new TextEncoder().encode(text).length > 20000) {
+      toast("Quick Text messages can be up to 20 KB");
+      return;
+    }
+    button.disabled = true;
+    try {
+      var r = await fetch("/api/text" + qs, { method: "POST", body: sealJson({ text: text }) });
+      if (r.ok) {
+        if (input.value === draft) input.value = "";
+        toast("Sent to PC (encrypted)");
+        refreshStatus();
+      } else {
+        toast("Failed: " + (await r.text()));
+      }
+    } catch (e) {
+      toast("Could not send text. Check your connection and try again.");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   // ------------------------------------------------------------ wiring

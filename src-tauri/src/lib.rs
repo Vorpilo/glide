@@ -362,24 +362,39 @@ async fn clear_history(state: State<'_, Arc<GlideState>>) -> Result<Vec<Transfer
 async fn send_text_clip(
     state: State<'_, Arc<GlideState>>,
     text: String,
-) -> Result<Vec<TextClip>, String> {
+) -> Result<TextClip, String> {
+    let sender = state.device_name.read().await.clone();
+    let clip = make_text_clip(&text, sender)?;
+    state.text_clips.write().await.insert(0, clip.clone());
+    state.broadcast_ws("text_updated");
+    Ok(clip)
+}
+
+#[tauri::command]
+async fn receive_p2p_text_clip(
+    state: State<'_, Arc<GlideState>>,
+    text: String,
+    sender: String,
+) -> Result<(), String> {
+    let clip = make_text_clip(&text, sender)?;
+    state.emit_desktop("glide:text-received", clip).await;
+    Ok(())
+}
+
+fn make_text_clip(text: &str, sender: String) -> Result<TextClip, String> {
     let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err("Text cannot be empty".to_string());
+    if trimmed.is_empty() || trimmed.len() > 20_000 {
+        return Err("Text must contain between 1 byte and 20 KB".to_string());
     }
     let (link_risk, link_reason) = security::analyze_text_links(trimmed);
-    let sender_name = state.device_name.read().await.clone();
-    let clip = TextClip {
+    Ok(TextClip {
         id: uuid::Uuid::new_v4().to_string(),
         text: trimmed.to_string(),
-        sender: sender_name,
+        sender,
         timestamp: Utc::now().to_rfc3339(),
         link_risk,
         link_reason,
-    };
-    state.text_clips.write().await.insert(0, clip);
-    state.broadcast_ws("text_updated");
-    Ok(state.text_clips.read().await.clone())
+    })
 }
 
 #[tauri::command]
@@ -940,6 +955,7 @@ pub fn run() {
             delete_transfers,
             clear_history,
             send_text_clip,
+            receive_p2p_text_clip,
             cancel_transfer,
             p2p_begin_file,
             p2p_write_chunk,

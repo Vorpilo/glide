@@ -219,8 +219,9 @@ export function useP2P(
                 connActiveFileId = null;
                 await invoke("cancel_transfer", { transferId: String(msg.id || "") });
               } else if (msg.type === "text_clip" && msg.text) {
-                const txt = String(msg.text).slice(0, 20000);
-                await invoke("send_text_clip", { text: txt });
+                if (typeof msg.text === "string") {
+                  await invoke("receive_p2p_text_clip", { text: msg.text, sender: devName });
+                }
               } else if (msg.type === "download_req" && msg.id) {
                 const file = outgoingRef.current.find((f) => f.id === msg.id);
                 if (!file) return;
@@ -339,5 +340,24 @@ export function useP2P(
     }
   };
 
-  return { p2pUrl, p2pSafetyCode, p2pReady, p2pPending, p2pConnected, decideP2PPeer };
+  const sendP2PText = (text: string, sender: string) => {
+    let sent = 0;
+    let unavailable = 0;
+    for (const conn of approvedConns.current.values()) {
+      if (!conn.open) {
+        unavailable++;
+        continue;
+      }
+      try {
+        sendCtrl(conn, { type: "text_clip", text, sender });
+        sent++;
+      } catch {
+        unavailable++;
+      }
+    }
+    if (!sent) throw new Error("No approved phone is connected.");
+    return unavailable;
+  };
+
+  return { p2pUrl, p2pSafetyCode, p2pReady, p2pPending, p2pConnected, decideP2PPeer, sendP2PText };
 }

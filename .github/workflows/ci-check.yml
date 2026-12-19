@@ -27,6 +27,9 @@ jobs:
       - name: Test transfer progress cleanup
         run: node --test tests/progress.test.mjs
 
+      - name: Test Quick Text refresh during file transfers
+        run: node --test tests/quick-text.test.mjs
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
