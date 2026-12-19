@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: windows-latest
@@ -19,6 +22,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -28,8 +33,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: TypeScript strict check
-        run: npx tsc --noEmit
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
+
+      - name: Build frontend and run TypeScript check
+        run: npm run build
 
       - name: Rust zero-warning check
         working-directory: src-tauri
@@ -37,6 +45,36 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo check --all-targets
 
-      - name: Run Rust E2E security tests
+      - name: Rust Clippy check
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Rust security and E2E tests
         working-directory: src-tauri
         run: cargo test
+
+      - name: Lightweight secret-pattern scan
+        shell: pwsh
+        run: |
+          $patterns = @(
+            'ghp_[A-Za-z0-9]{36}',
+            'github_pat_[A-Za-z0-9_]{22,}',
+            'AKIA[0-9A-Z]{16}',
+            '-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----'
+          )
+          $files = git ls-files src src-tauri/src .github
+          $hits = @()
+          foreach ($f in $files) {
+            if (-not (Test-Path $f -PathType Leaf)) { continue }
+            if ($f -like '*.min.js') { continue }
+            foreach ($p in $patterns) {
+              $m = Select-String -Path $f -Pattern $p
+              if ($m) { $hits += $m }
+            }
+          }
+          if ($hits.Count -gt 0) {
+            Write-Error "Potential secret pattern detected in tracked files."
+            $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber)" }
+            exit 1
+          }
+          Write-Host "Secret-pattern scan passed with 0 matches."
