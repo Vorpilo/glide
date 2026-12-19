@@ -97,8 +97,8 @@ pub async fn start_quick_tunnel(local_http_port: u16) -> Result<TunnelHandle, St
                     url = Some(u);
                 }
             }
-            if url.is_some() && line.contains("Registered tunnel connection") {
-                return Ok(url.unwrap());
+            if let (Some(u), true) = (url.as_ref(), line.contains("Registered tunnel connection")) {
+                return Ok(u.clone());
             }
         }
         Err("cloudflared exited before registering a tunnel connection".to_string())
