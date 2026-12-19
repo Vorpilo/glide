@@ -102,6 +102,10 @@ TypeScript 7 could not recognize CSS imports. Added Vite's browser declarations 
 
 Verification is pending on GitHub. This change cannot restart old runs or prove that a live automated merge will be allowed.
 
+## Tested dependency upgrades
+
+Glide needs Vite 8 and React plugin 6 together. Updating either on its own broke installation. The frontend now uses Vite 8.4.4, plugin 6.3.1 and TypeScript 7.0.2 in package.json and package-lock.json. GitHub run 50495163351 passed the combined install, audit and build. The lockfile came from that run.
+
 ### Not fixed
 
 Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.
