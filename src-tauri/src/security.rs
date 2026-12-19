@@ -193,9 +193,9 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
             .strip_prefix("https://")
             .or_else(|| lower.strip_prefix("http://"))
             .unwrap_or(&lower);
-        let host_port = after_scheme.split('/').next().unwrap_or("");
+        let host_port = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
         let path_part = after_scheme.split_once('/').map(|(_, p)| p).unwrap_or("");
-        let path_no_query = path_part.split('?').next().unwrap_or("");
+        let path_no_query = path_part.split(['?', '#']).next().unwrap_or("");
 
         // 1. Credential-phishing `@` trick (e.g. https://google.com@evil.com)
         if host_port.contains('@') {
@@ -214,9 +214,11 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
             return ("danger".to_string(), Some("Lookalike punycode domain (possible spoofing)".to_string()));
         }
 
-        // 4. Raw public IP address URL
-        if host.parse::<IpAddr>().is_ok() && !host.starts_with("192.168.") && !host.starts_with("10.") && !host.starts_with("127.") {
-            return ("danger".to_string(), Some("Raw public IP link (common in malware/phishing)".to_string()));
+        // 4. Raw public IP address URL (allow private LAN/loopback IPs including 172.16.0.0/12)
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            if !is_private_lan_ip(ip) {
+                return ("danger".to_string(), Some("Raw public IP link (common in malware/phishing)".to_string()));
+            }
         }
 
         // 5. Suspicious phishing patterns
@@ -242,4 +244,67 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
     }
 
     (worst_level.to_string(), reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_filename_strips_traversal_and_invalid_chars() {
+        assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize_filename(r"C:\Users\victim\..\evil.txt"), "evil.txt");
+        assert_eq!(sanitize_filename("photo:2026*?.jpg"), "photo2026.jpg");
+        assert_eq!(sanitize_filename("...hidden..."), "hidden");
+        assert_eq!(sanitize_filename("..."), "glide_file.bin");
+        assert_eq!(sanitize_filename("   "), "glide_file.bin");
+    }
+
+    #[test]
+    fn sanitize_filename_guards_windows_reserved_names() {
+        assert_eq!(sanitize_filename("CON"), "file_CON");
+        assert_eq!(sanitize_filename("con.txt"), "file_con.txt");
+        assert_eq!(sanitize_filename("NUL.pdf"), "file_NUL.pdf");
+        assert_eq!(sanitize_filename("COM1"), "file_COM1");
+        assert_eq!(sanitize_filename("LPT9.doc"), "file_LPT9.doc");
+    }
+
+    #[test]
+    fn analyze_text_links_catches_fragment_bypass_and_handles_private_ips() {
+        // Fragment `#` after executable extension must still be flagged as danger
+        let (risk, _) = analyze_text_links("Download https://example.com/setup.exe#readme");
+        assert_eq!(risk, "danger");
+
+        let (risk, _) = analyze_text_links("Check https://example.com/run.ps1?v=1#top");
+        assert_eq!(risk, "danger");
+
+        // RFC1918 172.16.0.0/12 private LAN IPs should not be flagged as public IP danger
+        let (risk, _) = analyze_text_links("Local server https://172.16.0.10:8443/app");
+        assert_eq!(risk, "safe");
+
+        let (risk, _) = analyze_text_links("Local server https://172.31.255.1/app");
+        assert_eq!(risk, "safe");
+
+        // 172.32.0.1 is outside 172.16.0.0/12 and must be flagged as public IP danger
+        let (risk, _) = analyze_text_links("Public IP https://172.32.0.1/app");
+        assert_eq!(risk, "danger");
+
+        // Standard public IP danger
+        let (risk, _) = analyze_text_links("Public IP https://8.8.8.8/file");
+        assert_eq!(risk, "danger");
+
+        // Plain text without URLs
+        let (risk, reason) = analyze_text_links("Just a normal note without links");
+        assert_eq!(risk, "none");
+        assert!(reason.is_none());
+
+        // Safe HTTPS link
+        let (risk, reason) = analyze_text_links("Visit https://example.com/docs");
+        assert_eq!(risk, "safe");
+        assert!(reason.is_none());
+
+        // Phishing `@` redirect and punycode
+        assert_eq!(analyze_text_links("https://google.com@evil.com/login").0, "danger");
+        assert_eq!(analyze_text_links("https://xn--pple-43d.com/").0, "danger");
+    }
 }
