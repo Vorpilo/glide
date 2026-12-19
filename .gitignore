@@ -1,0 +1,10 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Node, Vite, TypeScript and Rust build output
+/node_modules/
+/dist/
+*.tsbuildinfo
+/src-tauri/target/

@@ -49,3 +49,17 @@ This document explains, in plain language, the security, reliability, and privac
 - **Why this could be harmful:** Vulnerable packages, lint issues, broken production bundles, or accidental API keys could slip into the main branch unnoticed.
 - **What changed & which file:** Updated [`.github/workflows/ci-check.yml`](.github/workflows/ci-check.yml) to enforce least-privilege `permissions: contents: read`, run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `cargo check --all-targets` with `-D warnings`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and a lightweight secret-pattern scan. *(Note: GitHub CodeQL was intentionally not added because this repository is private on GitHub Free, where CodeQL requires GitHub Advanced Security.)*
 - **How it was confirmed:** Confirmed by running the updated workflow live on this pull request in GitHub Actions until every step passed green.
+
+## Keep local files out of commits
+
+Glide had no root ignore rules. Local configuration could be shared accidentally and generated files could make reviews difficult. Added `.gitignore` for local environment files and build output. The example configuration and dependency lock files remain visible to Git.
+
+Added `tests/ignore.test.mjs` to check both ignored and allowed paths with Git. Run with `node --test tests/ignore.test.mjs`. GitHub Actions verification is pending.
+
+### Not fixed
+
+The wider audit and review of existing reports are still pending.
+
+### Remaining risks
+
+Ignore rules do not remove tracked files or change commit history.
