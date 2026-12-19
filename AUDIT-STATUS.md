@@ -6,6 +6,10 @@ Short scans of current files can miss older credentials. The full history scan i
 
 Floating action tags could change builds unexpectedly. Pinned actions by commit in `.github/workflows/build.yml`, `.github/workflows/ci-check.yml`, `.github/workflows/dependabot-auto-merge.yml`. The weekly workflow in `.github/workflows/tool-updates.yml` checks Gitleaks against official releases and proposes updates to `.github/tools/`. The comparison runs on this PR. Publishing an update PR requires repository support and is restricted to the default branch outside pull requests.
 
+## Dependabot merge checks
+
+An update could request merging before the builds finished. `.github/workflows/dependabot-auto-merge.yml` checks the PR author and update type, waits for the required workflows on the exact commit, and leaves larger updates open. It never runs code from the proposed change. A push test checks the decision with successful, missing, unfinished, skipped and failed results. The actual merge path needs a real eligible bot PR and remains unverified. No repository settings were changed.
+
 ## Next
 
 Verify all checks on the current PR commit. Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.
