@@ -53,10 +53,7 @@ const WINDOWS_RESERVED: &[&str] = &[
 /// Windows reserved device names, and illegal filesystem characters.
 pub fn sanitize_filename(raw: &str) -> String {
     // Strip any directory components (both Unix and Windows separators)
-    let base = raw
-        .rsplit(|c| c == '/' || c == '\\')
-        .next()
-        .unwrap_or("glide_file");
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("glide_file");
 
     // Remove control characters and Windows-forbidden characters
     let cleaned: String = base
@@ -188,7 +185,9 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
     let mut reason: Option<String> = None;
 
     for raw in urls {
-        let lower = raw.trim_end_matches(|c: char| matches!(c, '.' | ',' | ')' | ']' | ';' | '!' | '?')).to_lowercase();
+        let lower = raw
+            .trim_end_matches(['.', ',', ')', ']', ';', '!', '?'])
+            .to_lowercase();
         let after_scheme = lower
             .strip_prefix("https://")
             .or_else(|| lower.strip_prefix("http://"))
@@ -235,11 +234,9 @@ pub fn analyze_text_links(text: &str) -> (String, Option<String>) {
                 worst_level = "suspicious";
                 reason = Some("High-risk spam/phishing domain extension".to_string());
             }
-        } else if lower.starts_with("http://") {
-            if worst_level == "safe" {
-                worst_level = "suspicious";
-                reason = Some("Unencrypted HTTP link (not HTTPS)".to_string());
-            }
+        } else if lower.starts_with("http://") && worst_level == "safe" {
+            worst_level = "suspicious";
+            reason = Some("Unencrypted HTTP link (not HTTPS)".to_string());
         }
     }
 
