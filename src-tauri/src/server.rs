@@ -933,6 +933,14 @@ async fn handle_ws(socket: WebSocket, state: Arc<GlideState>, peer_id: String) {
     }
 }
 
+fn install_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // Keep the Windows build's existing ring provider until the backend migration.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 pub async fn start_local_server(state: Arc<GlideState>) {
     let app = Router::new()
         .route("/", get(index_handler))
@@ -978,9 +986,7 @@ pub async fn start_local_server(state: Arc<GlideState>) {
 
     // HTTPS (self-signed) when a certificate is available, plain HTTP otherwise.
     if let Some((cert, key)) = state.tls_pem.clone() {
-        // Use audited `ring` TLS provider for reproducible zero-CMake Windows builds
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_tls_provider();
         match axum_server::tls_rustls::RustlsConfig::from_pem(cert, key).await {
             Ok(cfg) => {
                 match axum_server::from_tcp_rustls(listener, cfg) {
@@ -1014,7 +1020,12 @@ mod tests {
     async fn https_accepts_a_prebound_loopback_listener() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let config = rustls::ServerConfig::builder()
+        install_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .expect("the server must register its TLS provider");
+        let config = rustls::ServerConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_cert_resolver(std::sync::Arc::new(
                 rustls::server::ResolvesServerCertUsingSni::new(),

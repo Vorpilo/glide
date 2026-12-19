@@ -13,5 +13,5 @@ In src-tauri/src/security.rs and e2e.rs, use the operating system random source 
 
 ## HTTPS listener test
 
-The new loopback test in src-tauri/src/server.rs selected a deprecated Rustls provider directly. That stopped both Windows builds at the zero-warning check in runs 50497432873 and 50497428770. The test now uses ServerConfig::builder() with the configured provider and safe protocol defaults. The listener assertion, production TLS settings and warning policy are unchanged. A fresh GitHub build must confirm the correction.
+The new loopback test in src-tauri/src/server.rs selected a deprecated Rustls provider directly. That stopped both Windows builds at the zero-warning check in runs 50497432873 and 50497428770. The first correction also failed in run 50498006857 because Rustls 0.23.49 deprecated the implicit builder. The test now calls the same provider setup as the application and passes the registered provider to builder_with_provider. It still checks the HTTPS listener on a loopback socket. The existing ring backend and its scoped compatibility annotation remain in place. The build still treats warnings as errors. The revised test needs GitHub verification.
 
