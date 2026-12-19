@@ -127,3 +127,7 @@ Review outstanding language-specific checks, runtime coverage, branch rules for 
 ### Remaining risks
 
 Verify Rust tests, real browser pairing, manual code comparison, rotation and release signing. The hosted web client and the bundled client need a joint device test. A clean scan cannot rule out past disclosure. The weekly proposal step and release-only steps have not been run.
+
+## Stable dependency refresh
+
+Updated lucide-react to 1.94.0, TypeScript to 7.1.2, and zip to 9.10.0. The candidate install, builds, and tests passed in Windows run 50502106183. The final branch keeps dirs 7.0.0 from main. GitHub will verify these lockfiles together again.
