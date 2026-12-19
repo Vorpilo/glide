@@ -1,0 +1,35 @@
+name: Check Git history for secrets
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the scanner and check all fetched history
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r version digest < .github/tools/gitleaks.txt
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz -o "$archive"
+          echo "$digest  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          printf '%s\n' '{{range .}}{{printf "%q:%d %s\n" .File .StartLine .RuleID}}{{end}}' > "$RUNNER_TEMP/locations.tmpl"
+          "$RUNNER_TEMP/gitleaks" git --log-opts="--all" --redact=100 --exit-code=2 \
+            --report-format template --report-template "$RUNNER_TEMP/locations.tmpl" \
+            --report-path "$RUNNER_TEMP/locations.txt" . >/dev/null 2>&1 || {
+              result=$?
+              if [[ "$result" == 2 ]]; then
+                echo "Review the flagged locations. Rotate any confirmed credentials."
+                sed 's/^/Location /' "$RUNNER_TEMP/locations.txt"
+              else
+                echo "The history scan could not complete."
+              fi
+              exit "$result"
+            }

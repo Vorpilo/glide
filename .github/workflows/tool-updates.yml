@@ -1,0 +1,76 @@
+name: Weekly tool updates
+on:
+  schedule:
+    - cron: '31 4 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tool-updates.yml'
+      - '.github/tools/**'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: compare
+        name: Compare pinned tools with official stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/gitleaks/gitleaks/releases/latest > "$RUNNER_TEMP/release.json"
+          version=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name | ltrimstr("v")' "$RUNNER_TEMP/release.json")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          digest=$(jq -er --arg file "gitleaks_${version}_linux_x64.tar.gz" '.assets[] | select(.name == $file) | .digest | ltrimstr("sha256:")' "$RUNNER_TEMP/release.json")
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s %s\n' "$version" "$digest" > .github/tools/gitleaks.txt
+          if git diff --quiet -- .github/tools; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff -- .github/tools
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.compare.outputs.changed == 'true' && github.event_name != 'pull_request'
+        with:
+          name: version-files
+          path: .github/tools/*.txt
+          if-no-files-found: error
+          retention-days: 1
+  propose:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.check.outputs.changed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: version-files
+          path: .github/tools
+      - name: Open a review without replacing an existing branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$(gh pr list --state open --base main --json headRefName --jq '.[] | select(.headRefName | startswith("maintenance/tools-")) | .headRefName')" ]]; then
+            echo 'An update is already open.'
+            exit 0
+          fi
+          branch="maintenance/tools-$GITHUB_RUN_ID"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u -- .github/tools
+          git commit -m "Update the tool versions used by automated checks."
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --base main --head "$branch" --title "Review stable tool updates" --body "Review release notes and confirm every build and test on this commit before merging. Bot-created pull requests may require manual check runs."

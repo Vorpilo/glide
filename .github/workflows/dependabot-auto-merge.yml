@@ -1,26 +1,92 @@
-name: Dependabot Auto-Merge
-
+name: Dependabot update checks
 on:
-  pull_request:
-
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    paths:
+      - '.github/workflows/dependabot-auto-merge.yml'
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  auto-merge:
+  checks:
+    if: >-
+      github.event_name == 'push' ||
+      (github.actor == 'dependabot[bot]' &&
+       github.event.pull_request.user.login == 'dependabot[bot]' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !github.event.pull_request.draft)
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
     steps:
-      - name: Dependabot metadata
+      # Never check out or execute the PR in this workflow.
+      - name: Verify the update author and classify the change
+        if: github.event_name == 'pull_request_target'
         id: metadata
-        uses: dependabot/fetch-metadata@v3
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-
-      - name: Auto-merge patch updates only (prevents Rust 0.x breaking minor bumps)
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
-        run: gh pr merge --auto --squash "$PR_URL"
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Test the decision and wait for the exact revision
+        id: gate
         env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+
+          required = set(["ci-check.yml","history.yml"])
+          def ready(runs):
+              if not runs or len(runs) >= 100:
+                  return False
+              passed = {r["path"].split("@")[0].split("/")[-1] for r in runs
+                        if r["event"] == "pull_request" and r["conclusion"] == "success"}
+              return required <= passed and all(r["conclusion"] == "success" for r in runs)
+
+          sample = [dict(path=p, event="pull_request", conclusion="success") for p in required]
+          assert ready(sample)
+          assert not ready(sample[1:])
+          assert not ready([dict(r, event="push") for r in sample])
+          for state in (None, "failure", "cancelled", "skipped", "timed_out"):
+              assert not ready(sample + [dict(sample[0], conclusion=state)])
+          print("Verified missing, pending, skipped, cancelled, failed and successful runs.")
+          if os.environ["GITHUB_EVENT_NAME"] != "pull_request_target":
+              raise SystemExit(0)
+          if os.environ["UPDATE_TYPE"] not in ("version-update:semver-patch", "version-update:semver-minor"):
+              print("Leave major or unclassified changes for review.")
+              raise SystemExit(0)
+          repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["HEAD_SHA"]
+          for attempt in range(60):
+              data = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"]))
+              runs = data["workflow_runs"]
+              if data["total_count"] == len(runs) and ready(runs):
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      print("ready=true", file=output)
+                  break
+              if any(r["conclusion"] not in (None, "success") for r in runs):
+                  raise SystemExit("A check did not pass. Leave this update open.")
+              time.sleep(30)
+          else:
+              raise SystemExit("Required checks missing or still running. Leave this update open.")
+          PY
+
+  merge:
+    needs: checks
+    if: github.event_name == 'pull_request_target' && needs.checks.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Request a squash merge only for the checked revision
+        env:
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"

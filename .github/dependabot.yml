@@ -4,7 +4,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     commit-message:
       prefix: "ci"
     groups:
@@ -12,31 +12,25 @@ updates:
         patterns:
           - "*"
 
-  # Frontend npm: strict stable patch-only updates (zero breaking changes)
+  # Frontend npm
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     commit-message:
       prefix: "deps"
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       npm-patches:
         update-types:
           - "patch"
 
-  # Rust Cargo: strict stable patch-only updates (zero breaking changes)
+  # Rust Cargo
   - package-ecosystem: "cargo"
     directory: "/src-tauri"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     commit-message:
       prefix: "deps"
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       cargo-patches:
         update-types:

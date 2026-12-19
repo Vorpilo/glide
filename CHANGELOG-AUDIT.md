@@ -49,3 +49,47 @@ This document explains, in plain language, the security, reliability, and privac
 - **Why this could be harmful:** Vulnerable packages, lint issues, broken production bundles, or accidental API keys could slip into the main branch unnoticed.
 - **What changed & which file:** Updated [`.github/workflows/ci-check.yml`](.github/workflows/ci-check.yml) to enforce least-privilege `permissions: contents: read`, run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `cargo check --all-targets` with `-D warnings`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and a lightweight secret-pattern scan. *(Note: GitHub CodeQL was intentionally not added because this repository is private on GitHub Free, where CodeQL requires GitHub Advanced Security.)*
 - **How it was confirmed:** Confirmed by running the updated workflow live on this pull request in GitHub Actions until every step passed green.
+
+## Keep local files out of commits
+
+Glide had no root ignore rules. Local configuration could be shared accidentally and generated files could make reviews difficult. Added `.gitignore` for local environment files and build output. The example configuration and dependency lock files remain visible to Git.
+
+Added `tests/ignore.test.mjs` to check both ignored and allowed paths with Git. Run with `node --test tests/ignore.test.mjs`. See the verification section below.
+
+## Keep restarted transfers visible
+
+An old cleanup timer could hide a new progress update with the same transfer ID. In `src/hooks/useGlide.ts` and `src/hooks/progressTimers.ts`, new updates cancel stale timers, and closing the view clears outstanding timers. This changes the display only.
+
+Added `tests/progress.test.mjs` to `.github/workflows/ci-check.yml` for restarts, independent transfers, repeated results and closing the view. See the verification section below.
+
+### Not fixed
+
+The wider audit and review of existing reports are still pending.
+
+### Remaining risks
+
+Ignore rules do not remove tracked files or change commit history.
+
+## Audit checkpoint on the maintenance branch
+
+README.md now explains which device decrypts incoming files and how long the phone can retain a key. Earlier wording could make users treat a pairing link as harmless. The transfer timer tests, Git rules, npm audit and frontend build passed in run 50473652698.
+
+Short scans of current files can miss older credentials. The full history scan in `.github/workflows/history.yml` passed on 5d32ddf. It checks the scanner checksum and suppresses matching values. Dependabot reported zero open alerts. GitHub code and secret alert lists were unavailable.
+
+Floating action tags could change builds unexpectedly. Pinned actions by commit in `.github/workflows/build.yml`, `.github/workflows/ci-check.yml`, `.github/workflows/dependabot-auto-merge.yml`. The weekly workflow in `.github/workflows/tool-updates.yml` checks Gitleaks against official releases and proposes updates to `.github/tools/`. The comparison runs on this PR. Publishing an update PR requires repository support and is restricted to the default branch outside pull requests.
+
+## Dependabot merge checks
+
+An update could request merging before the builds finished. `.github/workflows/dependabot-auto-merge.yml` checks the PR author and update type, waits for the required workflows on the exact commit, and leaves larger updates open. It never runs code from the proposed change. A push test checks the decision with successful, missing, unfinished, skipped and failed results. The actual merge path needs a real eligible bot PR and remains unverified. No repository settings were changed.
+
+## Verification for PR #4
+
+Six runs passed, including Rust tests, Clippy, the frontend build and transfer timer tests. [GitHub checks on 563e68a](https://github.com/Vorpilo/glide/commit/563e68aa5a255ac3e92b1507e54325998929001f/checks) also covered Git history and the weekly version comparison. These results apply to the build before the final documentation update. No release was published. The temporary progress notes are now included here.
+
+### Not fixed
+
+Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.
+
+### Remaining risks
+
+Verify Rust tests, real browser pairing, manual code comparison, rotation and release signing. The hosted web client and the bundled client need a joint device test. A clean scan cannot rule out past disclosure. The weekly proposal step and release-only steps have not been run.

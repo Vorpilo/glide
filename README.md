@@ -20,7 +20,7 @@
 - **Tiny & Fast (~5.3 MB):** Built with **Rust + Tauri v2** — zero Electron bloat, ~4 MB Rust backend RAM, native Windows WebView2 UI.
 - **Direct P2P WebRTC (Wi-Fi & 4G/5G):** Scan the QR code from any Android or iPhone browser (no mobile app install required) via `https://vorpilo.github.io/glide/` with a **Green SSL Shield** and direct device-to-device speed.
 - **100% Offline Wi-Fi Mode:** Works even with zero internet connection over your local Wi-Fi or hotspot.
-- **True End-to-End Encryption:** 256-bit `XSalsa20-Poly1305` key embedded only in the QR URL fragment (`#k=...`) with a matching **30-digit Safety Code** on PC & phone.
+- **Encrypted transfers:** The QR link carries the session key in its URL fragment. The paired phone can retain the key in browser session storage. The desktop app is the receiving endpoint and decrypts incoming files and messages. Compare the 30-digit safety codes on both devices before sharing anything sensitive. Disconnect if they differ.
 - **Zero-Trust Security:** 6-digit Pairing PIN required before PC Approval, Auto-Lock after 1st device, IP ban, auto-rotating keys on disconnect, and an offline URL phishing/malware scanner.
 - **Built for Everyday Use:** Multi-file queue, Pause/Resume & Cancel, Auto-ZIP folder transfers, Custom Save Folder, Windows Right-Click `"Send with Glide"`, Windows Toast Notifications, System Tray minimize, and cryptographically signed one-click **Auto-Updates**.
 

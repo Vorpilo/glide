@@ -1,3 +1,4 @@
+import { createProgressTimers } from "./progressTimers";
 import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -119,6 +120,7 @@ export function useGlide() {
       return () => clearInterval(timer);
     }
 
+    const timers = createProgressTimers();
     let unlisteners: Array<() => void> = [];
     let cancelled = false;
 
@@ -191,17 +193,18 @@ export function useGlide() {
       );
 
       await add<ProgressEvent>("glide:progress", (p) => {
+        if (cancelled) return;
         setProgress((prev) => ({ ...prev, [p.id]: p }));
+        timers.cancel(p.id);
         if (p.done || p.failed) {
-          setTimeout(
-            () =>
-              setProgress((prev) => {
-                const next = { ...prev };
-                delete next[p.id];
-                return next;
-              }),
-            p.failed ? 3500 : 1800
-          );
+          timers.schedule(p.id, p.failed ? 3500 : 1800, () => {
+            setProgress((prev) => {
+              if (prev[p.id] !== p) return prev;
+              const next = { ...prev };
+              delete next[p.id];
+              return next;
+            });
+          });
         }
       });
 
@@ -231,6 +234,7 @@ export function useGlide() {
 
     return () => {
       cancelled = true;
+      timers.clear();
       unlisteners.forEach((fn) => fn());
     };
   }, [notify]);
