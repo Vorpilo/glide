@@ -69,3 +69,19 @@ The wider audit and review of existing reports are still pending.
 ### Remaining risks
 
 Ignore rules do not remove tracked files or change commit history.
+
+## Audit checkpoint on the maintenance branch
+
+README.md now explains which device decrypts incoming files and how long the phone can retain a key. Earlier wording could make users treat a pairing link as harmless. The transfer timer tests, Git rules, npm audit and frontend build passed in run 50473652698.
+
+Short scans of current files can miss older credentials. The full history scan in `.github/workflows/history.yml` passed on 5d32ddf. It checks the scanner checksum and suppresses matching values. Dependabot reported zero open alerts. GitHub code and secret alert lists were unavailable.
+
+Floating action tags could change builds unexpectedly. Pinned actions by commit in `.github/workflows/build.yml`, `.github/workflows/ci-check.yml`, `.github/workflows/dependabot-auto-merge.yml`. The weekly workflow in `.github/workflows/tool-updates.yml` checks Gitleaks against official releases and proposes updates to `.github/tools/`. The comparison runs on this PR. Publishing an update PR requires repository support and is restricted to the default branch outside pull requests.
+
+### Not fixed
+
+Review outstanding language-specific checks, runtime coverage, branch rules for automatic updates, accessibility and release evidence before merging.
+
+### Remaining risks
+
+Verify Rust tests, real browser pairing, manual code comparison, rotation and release signing. The hosted web client and the bundled client need a joint device test. A clean scan cannot rule out past disclosure. The weekly proposal step and release-only steps have not been run.
