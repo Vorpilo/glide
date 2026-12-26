@@ -22,6 +22,7 @@ const (
 	maxFeed     = 2000    // items kept before the oldest finished ones go
 	maxIncoming = 8       // files a phone can have open at once
 	pairingTime = 3 * time.Minute
+	awayTime    = 10 * time.Minute // how long a phone may be gone and come back
 )
 
 // Problem is an error whose words are meant for the person using Glide.
@@ -70,7 +71,9 @@ type Hub struct {
 	phone    *client // connected and approved
 	guest    *client // waiting for approval
 	paired   *PhoneInfo
-	token    string // lets the paired phone come back
+	oldKey   [secure.KeySize]byte // the used code, only good for the paired phone
+	token    string               // lets the paired phone come back
+	away     *time.Timer          // forgets the paired phone, nil while it is here
 	items    []*Item
 	incoming map[ID]*incoming
 	outgoing map[ID]*outgoing
@@ -314,7 +317,10 @@ func (h *Hub) Close() {
 // phone connects from.
 func (h *Hub) Serve(ctx context.Context, link secure.Link, address string) error {
 	h.mu.Lock()
-	key, closed := h.pairing.key, h.closed
+	keys, closed := [][secure.KeySize]byte{h.pairing.key}, h.closed
+	if h.paired != nil {
+		keys = append(keys, h.oldKey)
+	}
 	if !closed {
 		h.work.Add(1)
 	}
@@ -329,7 +335,7 @@ func (h *Hub) Serve(ctx context.Context, link secure.Link, address string) error
 	late := time.AfterFunc(pairingTime, func() { end(errors.New("pairing took too long")) })
 	defer late.Stop()
 
-	channel, err := secure.Accept(ctx, link, key)
+	channel, err := secure.Accept(ctx, link, keys...)
 	if err != nil {
 		return err
 	}
@@ -382,6 +388,9 @@ func (h *Hub) handle(ctx context.Context, helpers *sync.WaitGroup, c *client, m 
 	defer h.mu.Unlock()
 	switch {
 	case c.phase == leaving:
+		return nil
+	case c.phase != connected && !h.welcome(c, m):
+		c.leave(stateEnded)
 		return nil
 	case m.Type == "ping":
 		c.say(plainMessage{Type: "pong"})
@@ -476,7 +485,19 @@ func (h *Hub) left(c *client) {
 	}
 	h.phone = nil
 	h.pause()
+	h.away = time.AfterFunc(awayTime, h.giveUp)
 	h.touchState()
+}
+
+// giveUp forgets a phone that stayed away too long.
+func (h *Hub) giveUp() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.phone == nil && h.paired != nil {
+		h.away, h.paired, h.token = nil, nil, ""
+		h.dropUnfinished("The phone did not come back")
+		h.touchState()
+	}
 }
 
 // pause marks everything that was moving as waiting for the phone.

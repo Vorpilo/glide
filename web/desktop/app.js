@@ -64,7 +64,7 @@ function showState(next) {
   $('phoneName').textContent = phone?.name ?? '';
   $('away').hidden = !phone;
   $('away').textContent = phone
-    ? `${phone.name} is away. It comes back by itself while Glide is open on it, or scan the code again.`
+    ? `${phone.name} left. Here is a new code for the next phone.`
     : '';
 
   $('pin').hidden = $('pinStep').hidden = !settings.askPin;

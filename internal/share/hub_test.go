@@ -46,20 +46,26 @@ type testPhone struct {
 	channel *secure.Channel
 	inbox   chan heard
 	hangUp  func()
+	key     [secure.KeySize]byte
 	ended   chan struct{}
 }
 
 func dial(t *testing.T, h *Hub, address string) *testPhone {
 	t.Helper()
+	return dialWith(t, h, address, h.Key())
+}
+
+func dialWith(t *testing.T, h *Hub, address string, key [secure.KeySize]byte) *testPhone {
+	t.Helper()
 	pcLink, phoneLink, closeLinks := secure.Pipe()
-	p := &testPhone{t: t, inbox: make(chan heard, 10_000), hangUp: closeLinks, ended: make(chan struct{})}
+	p := &testPhone{t: t, key: key, inbox: make(chan heard, 10_000), hangUp: closeLinks, ended: make(chan struct{})}
 	t.Cleanup(closeLinks)
 	go func() {
 		defer close(p.ended)
 		defer closeLinks()
 		h.Serve(context.Background(), pcLink, address)
 	}()
-	channel, err := secure.Dial(t.Context(), phoneLink, h.Key())
+	channel, err := secure.Dial(t.Context(), phoneLink, key)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -348,8 +354,8 @@ func TestUploadCarriesOnAfterReconnect(t *testing.T) {
 			t.Fatalf("after the drop the file is %s", got.Status)
 		}
 
-		time.Sleep(10 * time.Minute)
-		p = dial(t, h, "10.0.0.9")
+		time.Sleep(awayTime - time.Second)
+		p = dialWith(t, h, "10.0.0.9", p.key)
 		p.hello(testDevice, token)
 		p.state(stateReady)
 		p.say(fromPhone{Type: "send", ID: id, Name: "film.mp4", Size: size})
@@ -483,7 +489,7 @@ func TestFilesToThePhone(t *testing.T) {
 		got := p.download(id, nil, 3<<20)
 		p.hangUp()
 		<-p.ended
-		p = dial(t, h, "10.0.0.2")
+		p = dialWith(t, h, "10.0.0.2", p.key)
 		p.hello(testDevice, token)
 		p.item(id, Paused)
 
@@ -559,9 +565,12 @@ func TestNewPhoneEndsTheOldOnesFiles(t *testing.T) {
 		other.hello(strings.Repeat("a", 32), "")
 		other.state(stateReady)
 		other.item(id, Failed)
-		old := dial(t, h, "10.0.0.2")
+		old := dialWith(t, h, "10.0.0.2", p.key)
 		old.hello(testDevice, token)
-		old.state(stateBusy)
+		<-old.ended
+		for m := range old.inbox {
+			t.Errorf("the replaced phone was told %+v", m)
+		}
 	})
 }
 
@@ -583,4 +592,135 @@ func TestSweepRemovesOnlyPartFiles(t *testing.T) {
 	if err != nil || len(left) != 1 || left[0].Name() != "mine.txt" {
 		t.Fatalf("left %v, %v", left, err)
 	}
+}
+
+func TestCodeWorksForOnePhoneOnly(t *testing.T) {
+	for _, away := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			h := testHub(t, Settings{})
+			pin := h.State().PIN
+			first, token := connect(t, h)
+			if h.Key() == first.key || h.State().PIN == pin {
+				t.Fatal("the code is still the same after a phone used it")
+			}
+			if away {
+				first.hangUp()
+				<-first.ended
+			}
+
+			thief := dialWith(t, h, "10.0.0.7", first.key)
+			thief.hello(strings.Repeat("b", 32), "")
+			thief.state(stateEnded)
+			if phone := h.State().Phone; phone == nil || phone.Online == away {
+				t.Fatalf("the paired phone was disturbed: %+v", phone)
+			}
+
+			back := dialWith(t, h, "10.0.0.2", first.key)
+			back.hello(testDevice, token)
+			back.state(stateReady)
+		})
+	}
+}
+
+func TestUsedCodeCannotBorrowTheNewPIN(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{AskPIN: true})
+		early := dial(t, h, "10.0.0.7")
+		early.hello(strings.Repeat("b", 32), "")
+		early.state(statePIN)
+
+		p := dial(t, h, "10.0.0.2")
+		p.hello(testDevice, "")
+		p.state(statePIN)
+		p.say(fromPhone{Type: "pin", PIN: h.State().PIN})
+		p.state(stateReady)
+		p.hangUp()
+		<-p.ended
+
+		early.say(fromPhone{Type: "pin", PIN: h.State().PIN})
+		early.state(stateEnded)
+	})
+}
+
+func TestPhoneThatStaysAwayIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		p.hangUp()
+		<-p.ended
+		code := h.Key()
+		time.Sleep(awayTime + time.Second)
+		synctest.Wait()
+		if h.State().Phone != nil {
+			t.Fatal("the phone is still remembered")
+		}
+		if h.Key() != code {
+			t.Fatal("an unused code was replaced")
+		}
+		late := dialWith(t, h, "10.0.0.2", p.key)
+		late.hello(testDevice, token)
+		<-late.ended
+		next, _ := connect(t, h)
+		next.hangUp()
+	})
+}
+
+func TestReturningInTimeStopsTheClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		p.hangUp()
+		<-p.ended
+		time.Sleep(awayTime / 2)
+		p = dialWith(t, h, "10.0.0.2", p.key)
+		p.hello(testDevice, token)
+		p.state(stateReady)
+		time.Sleep(2 * awayTime)
+		if phone := h.State().Phone; phone == nil || !phone.Online {
+			t.Fatalf("a connected phone was forgotten: %+v", phone)
+		}
+	})
+}
+
+func TestWaitingPhoneLosesAUsedCode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		p.hangUp()
+		<-p.ended
+		h.Change(Settings{AskApproval: true})
+		guest := dial(t, h, "10.0.0.7")
+		guest.hello(strings.Repeat("b", 32), "")
+		guest.state(stateWait)
+
+		back := dial(t, h, "10.0.0.2")
+		back.hello(testDevice, token)
+		back.state(stateReady)
+		guest.state(stateEnded)
+		h.Allow()
+		if phone := h.State().Phone; phone == nil || !phone.Online || h.State().Asking != "" {
+			t.Fatalf("the paired phone was replaced: %+v", h.State())
+		}
+	})
+}
+
+func TestWaitingPhoneOutlastsTheOneThatLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, _ := connect(t, h)
+		p.hangUp()
+		<-p.ended
+		h.Change(Settings{AskApproval: true})
+		time.Sleep(awayTime - time.Second)
+		guest := dial(t, h, "10.0.0.7")
+		guest.hello(strings.Repeat("b", 32), "")
+		guest.state(stateWait)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if h.State().Phone != nil || h.State().Asking == "" {
+			t.Fatalf("want only the waiting phone: %+v", h.State())
+		}
+		h.Allow()
+		guest.state(stateReady)
+	})
 }

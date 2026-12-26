@@ -25,6 +25,18 @@ func open(t *testing.T, pcLink, phoneLink Link, pcKey, phoneKey [KeySize]byte) (
 	return pc, <-opened
 }
 
+// greeted returns a channel after the phone's first message, from when on the
+// PC can send too.
+func greeted(t *testing.T, pcLink, phoneLink Link) (pc, phone *Channel) {
+	t.Helper()
+	pc, phone = open(t, pcLink, phoneLink, key(1), key(1))
+	go phone.Send(t.Context(), []byte("hello"))
+	if _, err := pc.Receive(t.Context()); err != nil {
+		t.Fatalf("first message: %v", err)
+	}
+	return pc, phone
+}
+
 func key(fill byte) (k [KeySize]byte) {
 	for i := range k {
 		k[i] = fill
@@ -37,13 +49,42 @@ func TestMessagesArriveBothWays(t *testing.T) {
 	defer closeLinks()
 	pc, phone := open(t, pcLink, phoneLink, key(1), key(1))
 
-	for _, way := range []struct{ from, to *Channel }{{pc, phone}, {phone, pc}, {pc, phone}} {
+	for _, way := range []struct{ from, to *Channel }{{phone, pc}, {pc, phone}, {phone, pc}} {
 		want := bytes.Repeat([]byte("glide "), 1000)
 		go way.from.Send(t.Context(), want)
 		got, err := way.to.Receive(t.Context())
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("got %d bytes, %v", len(got), err)
 		}
+	}
+}
+
+func TestPCFindsTheKeyThePhoneHolds(t *testing.T) {
+	pcLink, phoneLink, closeLinks := Pipe()
+	defer closeLinks()
+	go func() {
+		phone, err := Dial(t.Context(), phoneLink, key(2))
+		if err != nil {
+			t.Errorf("dial: %v", err)
+			return
+		}
+		phone.Send(t.Context(), []byte("one"))
+		phone.Send(t.Context(), []byte("two"))
+	}()
+	pc, err := Accept(t.Context(), pcLink, key(1), key(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.Send(t.Context(), []byte("early")); err == nil {
+		t.Fatal("sent before the key was known")
+	}
+	for _, want := range []string{"one", "two"} {
+		if got, err := pc.Receive(t.Context()); err != nil || string(got) != want {
+			t.Fatalf("got %q, %v", got, err)
+		}
+	}
+	if pc.Key() != key(2) {
+		t.Fatal("the wrong key was kept")
 	}
 }
 
@@ -127,7 +168,7 @@ func TestAttacksOnMessages(t *testing.T) {
 func TestReflectedMessageIsRejected(t *testing.T) {
 	pcLink, phoneLink, closeLinks := Pipe()
 	defer closeLinks()
-	pc, _ := open(t, pcLink, phoneLink, key(1), key(1))
+	pc, _ := greeted(t, pcLink, phoneLink)
 
 	go func() {
 		own, err := phoneLink.Read(t.Context())
@@ -147,7 +188,7 @@ func TestEveryConnectionUsesNewKeys(t *testing.T) {
 	var keys [][KeySize]byte
 	for range 2 {
 		pcLink, phoneLink, closeLinks := Pipe()
-		pc, _ := open(t, pcLink, phoneLink, key(1), key(1))
+		pc, _ := greeted(t, pcLink, phoneLink)
 		keys = append(keys, pc.in.key, pc.out.key)
 		closeLinks()
 	}
@@ -160,7 +201,7 @@ func TestEveryConnectionUsesNewKeys(t *testing.T) {
 func TestOversizedMessageIsRefused(t *testing.T) {
 	pcLink, phoneLink, closeLinks := Pipe()
 	defer closeLinks()
-	pc, _ := open(t, pcLink, phoneLink, key(1), key(1))
+	pc, _ := greeted(t, pcLink, phoneLink)
 	if err := pc.Send(t.Context(), make([]byte, MaxMessage+1)); err == nil {
 		t.Fatal("oversized message was sent")
 	}

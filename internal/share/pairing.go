@@ -45,6 +45,13 @@ func same(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// welcome reports whether the code a phone scanned still counts. A code is
+// used up once a phone connects with it. After that only that phone, which
+// holds the token, can come back with it.
+func (h *Hub) welcome(c *client, m *fromPhone) bool {
+	return c.channel.Key() == h.pairing.key || (m.Type == "hello" && h.token != "" && same(m.Token, h.token))
+}
+
 // hello decides what a phone has to do before it may use the feed.
 func (h *Hub) hello(c *client, m *fromPhone) {
 	c.device = m.Device
@@ -120,6 +127,17 @@ func (h *Hub) connect(c *client, token string) {
 	if h.guest == c {
 		h.guest = nil
 	}
+	if h.away != nil {
+		h.away.Stop()
+		h.away = nil
+	}
+	if c.channel.Key() == h.pairing.key {
+		h.oldKey, h.pairing = h.pairing.key, newPairing()
+		if h.guest != nil {
+			h.guest.leave(stateEnded)
+			h.guest = nil
+		}
+	}
 	c.phase = connected
 	h.phone, h.token = c, token
 	h.paired = &PhoneInfo{Name: c.name}
@@ -172,6 +190,10 @@ func (h *Hub) forgetPhone(reason string) {
 		if c != nil {
 			c.leave(stateEnded)
 		}
+	}
+	if h.away != nil {
+		h.away.Stop()
+		h.away = nil
 	}
 	h.phone, h.guest, h.paired, h.token = nil, nil, nil, ""
 	h.dropUnfinished(reason)
