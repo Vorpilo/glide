@@ -1,34 +1,36 @@
 :root {
   color-scheme: light;
-  --page: #e6faf3;
+  --page: #f1eeff;
   --surface: #ffffff;
-  --ink: #06302f;
-  --soft: #41625f;
-  --line: #c5e6dd;
-  --brand: #00666a;
-  --brand-glow: linear-gradient(165deg, #00505c, #007a72 60%, #00806a);
-  --mine: linear-gradient(135deg, #00666a, #007d73);
-  --link: #006b6e;
+  --ink: #1c1440;
+  --soft: #57507a;
+  --line: #d8d1f7;
+  --brand: #4a2cc0;
+  --brand-glow: linear-gradient(165deg, #3423a6, #5a2bcb 50%, #8126cc);
+  --mine: linear-gradient(135deg, #4636d0, #8d2fd8);
+  --link: #5230c9;
   --sun: #ffc21a;
   --sun-ink: #2b1f00;
+  --focus: #5230c9;
   --good: #0a7040;
   --bad: #b8281f;
-  --shadow: 0 1px 2px rgb(0 60 58 / 10%), 0 8px 22px rgb(0 90 84 / 12%);
+  --shadow: 0 1px 2px rgb(38 20 110 / 10%), 0 8px 22px rgb(70 40 170 / 13%);
   --round: 18px;
   font: 400 1rem/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --page: #041214;
-  --surface: #0d2a2e;
-  --ink: #eafffa;
-  --soft: #9cc7c0;
-  --line: #1d4a4e;
-  --brand: #00414a;
-  --brand-glow: linear-gradient(165deg, #002f3b, #00545a 60%, #006657);
-  --mine: linear-gradient(135deg, #00606a, #007a6c);
-  --link: #3df0cf;
+  --page: #0b0719;
+  --surface: #1d163b;
+  --ink: #f4f0ff;
+  --soft: #b8aede;
+  --line: #392d69;
+  --brand: #2a1b7a;
+  --brand-glow: linear-gradient(165deg, #1c1263, #3b1b8f 50%, #691da8);
+  --mine: linear-gradient(135deg, #4030bd, #7e28c6);
+  --link: #bda9ff;
+  --focus: #ffc21a;
   --good: #58f0a0;
   --bad: #ff9d92;
   --shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 8px 22px rgb(0 0 0 / 30%);
@@ -81,7 +83,7 @@ select {
 }
 
 :focus-visible {
-  outline: 3px solid var(--sun);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -111,11 +113,11 @@ button {
   cursor: pointer;
   transition: background 0.15s, scale 0.15s;
 
-  &:hover {
+  &:hover:enabled {
     background: color-mix(in srgb, var(--link) 20%, transparent);
   }
 
-  &:active {
+  &:active:enabled {
     scale: 0.97;
   }
 
@@ -123,7 +125,7 @@ button {
     background: var(--sun);
     color: var(--sun-ink);
 
-    &:hover {
+    &:hover:enabled {
       background: color-mix(in srgb, var(--sun) 88%, #000);
     }
   }
@@ -134,7 +136,8 @@ button {
     font-size: 0.875rem;
   }
 
-  &:disabled {
+  &:disabled,
+  &.main:disabled {
     background: color-mix(in srgb, var(--soft) 16%, transparent);
     color: var(--soft);
     cursor: default;
@@ -171,8 +174,9 @@ button {
   &.mine {
     align-self: flex-end;
     --ink: #ffffff;
-    --soft: #e6fbf6;
+    --soft: #f0eaff;
     --link: #ffffff;
+    --focus: #ffc21a;
     --good: #d0ffe3;
     --bad: #ffe1dd;
     background: var(--mine);
@@ -182,7 +186,7 @@ button {
     & .buttons button {
       background: rgb(0 0 0 / 20%);
 
-      &:hover {
+      &:hover:enabled {
         background: rgb(0 0 0 / 32%);
       }
     }
@@ -240,7 +244,7 @@ button {
   }
 
   &[data-type='video'] {
-    background: #7048e8;
+    background: #0b7a75;
   }
 
   &[data-type='music'] {
@@ -372,6 +376,12 @@ progress {
   }
 }
 
+@media (max-height: 460px) {
+  .empty svg {
+    display: none;
+  }
+}
+
 .flight {
   fill: none;
   stroke: var(--link);
@@ -405,7 +415,7 @@ progress {
   margin-inline: auto;
   padding: 12px 18px;
   border-radius: 16px;
-  background: #0e2f30;
+  background: #261b52;
   color: #fff;
   white-space: pre-line;
   box-shadow: 0 8px 30px rgb(0 0 0 / 30%);

@@ -5,6 +5,7 @@ body {
 }
 
 aside {
+  --focus: #ffc21a;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -30,10 +31,15 @@ aside {
     background: rgb(255 255 255 / 12%);
     color: #fff;
 
-    &:hover {
+    &:hover:enabled {
       background: rgb(255 255 255 / 20%);
     }
   }
+}
+
+/* The note already says that there is a new code. */
+#away:not([hidden]) + h1 {
+  display: none;
 }
 
 .ticket {
@@ -46,13 +52,13 @@ aside {
   padding: 16px;
   border-radius: 24px;
   background: #fff;
-  color: #0e2f30;
+  color: #1f1547;
   text-align: center;
 
   & svg {
     width: 176px;
     height: 176px;
-    fill: #0e2f30;
+    fill: #1f1547;
     shape-rendering: crispedges;
   }
 }
@@ -118,7 +124,7 @@ ol {
     border: 0;
     border-radius: 10px;
     background: #fff;
-    color: #0e2f30;
+    color: #1f1547;
   }
 }
 
@@ -132,9 +138,9 @@ aside button.quiet:not(.main) {
   text-decoration: underline;
   text-underline-offset: 3px;
 
-  &:hover {
+  &:hover:enabled {
     background: none;
-    color: var(--sun);
+    text-decoration-thickness: 2px;
   }
 }
 
@@ -257,7 +263,7 @@ dialog {
   }
 
   &::backdrop {
-    background: rgb(5 25 26 / 55%);
+    background: rgb(14 8 38 / 60%);
   }
 
   & ul {
@@ -320,12 +326,12 @@ dialog {
     height: 22px;
     margin: 4px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--surface);
     transition: translate 0.15s;
   }
 
   &:checked {
-    background: #14713f;
+    background: var(--good);
 
     &::before {
       translate: 22px;
@@ -367,4 +373,191 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--page);
+}
+
+@media (max-width: 900px) {
+  body {
+    grid-template-columns: 300px 1fr;
+  }
+
+  aside section,
+  nav {
+    padding-inline: 20px;
+  }
+
+  .feed {
+    padding-inline: 18px;
+  }
+
+  .bottom {
+    padding-inline: 16px;
+  }
+}
+
+@media (max-height: 690px) {
+  aside section {
+    gap: 9px;
+    padding-block: 14px 6px;
+  }
+
+  aside h1 {
+    font-size: 1.25rem;
+  }
+
+  .ticket {
+    width: 148px;
+    height: 148px;
+    padding: 10px;
+    border-radius: 18px;
+
+    & svg {
+      width: 128px;
+      height: 128px;
+    }
+  }
+
+  ol {
+    gap: 4px;
+
+    & li {
+      font-size: 0.8125rem;
+
+      &::before {
+        height: 22px;
+        width: 22px;
+      }
+    }
+  }
+
+  #pin b {
+    height: 38px;
+    font-size: 1.25rem;
+  }
+
+  .handset {
+    width: 76px;
+  }
+
+  nav {
+    gap: 6px;
+    padding-block: 8px 12px;
+
+    & button {
+      min-height: 34px;
+    }
+  }
+
+  .bottom {
+    padding-bottom: 12px;
+  }
+}
+
+/* A quarter of the screen: only what is needed to connect. */
+@media (max-height: 530px) {
+  #pair h1,
+  #pair ol,
+  #away:not([hidden]) ~ #help,
+  .handset {
+    display: none;
+  }
+
+  nav {
+    grid-template-columns: repeat(3, 1fr);
+
+    & button {
+      font-size: 0;
+    }
+
+    & .icon {
+      width: 18px;
+      height: 18px;
+    }
+
+    & #openFolder {
+      grid-column: auto;
+    }
+  }
+}
+
+@media (max-height: 335px) {
+  aside section {
+    gap: 6px;
+    padding-top: 10px;
+  }
+
+  .ticket {
+    width: 118px;
+    height: 118px;
+    padding: 8px;
+
+    & svg {
+      width: 102px;
+      height: 102px;
+    }
+  }
+}
+
+/* A third of the screen: first the code, then the list under a slim bar. */
+@media (max-width: 619px) {
+  body {
+    grid-template: 1fr / 1fr;
+  }
+
+  body:has(#phone[hidden]) main {
+    display: none;
+  }
+
+  body:has(#phone:not([hidden])) {
+    grid-template-rows: auto 1fr;
+
+    & aside {
+      flex-direction: row;
+      align-items: center;
+    }
+
+    & #phone {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 6px 10px 16px;
+
+      & .handset,
+      & p {
+        display: none;
+      }
+
+      & h1 {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 1.0625rem;
+      }
+    }
+
+    & nav {
+      grid-template-columns: repeat(3, 40px);
+      gap: 6px;
+      padding: 10px 12px 10px 0;
+    }
+
+    & #disconnect,
+    & nav button {
+      flex: none;
+      align-self: center;
+      width: 40px;
+      min-height: 40px;
+      padding: 0;
+      font-size: 0;
+    }
+
+    & nav #openFolder {
+      grid-column: auto;
+    }
+
+    & aside .icon {
+      width: 18px;
+      height: 18px;
+    }
+  }
 }

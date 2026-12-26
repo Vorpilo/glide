@@ -4,6 +4,7 @@ body {
 }
 
 header {
+  --focus: #ffc21a;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -80,7 +81,7 @@ main {
 }
 
 #pin {
-  width: 280px;
+  width: min(280px, calc(100vw - 48px));
   height: 76px;
   margin-top: 8px;
   border: 2px solid var(--link);
@@ -94,7 +95,8 @@ main {
   text-indent: 0.18em;
 
   &::placeholder {
-    color: color-mix(in srgb, var(--soft) 40%, transparent);
+    color: var(--soft);
+    font-weight: 300;
   }
 }
 
@@ -116,8 +118,8 @@ main {
   content: 'Hold the text to copy · ';
 }
 
-.item[data-status='waiting'] {
-  opacity: 0.65;
+.item.text[data-status='waiting'] time::before {
+  content: 'Waiting for the PC · ';
 }
 
 #keepOpen {
@@ -163,7 +165,7 @@ main {
   }
 
   &::backdrop {
-    background: rgb(5 25 26 / 55%);
+    background: rgb(14 8 38 / 60%);
   }
 
   & h2,
@@ -200,7 +202,7 @@ main {
   }
 
   & [data-icon='video'] {
-    --disc: linear-gradient(140deg, #7048e8, #5330c4);
+    --disc: linear-gradient(140deg, #0b7a75, #075e5c);
   }
 
   & [data-icon='paper'] {
@@ -232,7 +234,7 @@ dialog {
   }
 
   &::backdrop {
-    background: rgb(5 25 26 / 60%);
+    background: rgb(14 8 38 / 60%);
   }
 
   & a {
