@@ -105,7 +105,7 @@ const feed = new Feed($('feed'), {
       const again = { label: 'Send again', icon: 'retry', main: true, run: ({ id }) => sendAgain(id) };
       return item.status !== 'done' && lost.has(item.id) ? [again] : [];
     }
-    if (saved.has(item.id)) return [{ label: 'Save again', icon: 'download', run: ({ id }) => saveAgain(id) }];
+    if (item.status === 'done') return [{ label: 'Save again', icon: 'download', run: ({ id }) => saveAgain(id) }];
     if (item.status === 'stopped') return [];
     return [{ label: 'Save', icon: 'download', main: true, run: ({ id }) => downloads.start(known.get(id)) }];
   },
@@ -131,7 +131,7 @@ const downloads = new Downloads(
   ({ id, status, done }) => draw(id, { ...known.get(id), status, done }),
   (file, blob) => {
     saved.set(file.id, { name: file.name, blob });
-    saveAgain(file.id);
+    save(file.id);
     draw(file.id, { ...known.get(file.id), status: 'done' });
   },
 );
@@ -157,7 +157,13 @@ function drop(id) {
   showRoom();
 }
 
+// A page that was reloaded no longer holds the file and asks the PC for it.
 function saveAgain(id) {
+  if (saved.has(id)) save(id);
+  else downloads.start(known.get(id));
+}
+
+function save(id) {
   const { name, blob } = saved.get(id);
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
