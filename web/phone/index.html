@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#00505c" />
+    <title>Glide</title>
+    <link rel="icon" href="/shared/logo.svg" />
+    <script src="/shared/theme.js"></script>
+    <link rel="stylesheet" href="/shared/base.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="nacl-fast.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="/shared/logo.svg" alt="" width="40" height="40" />
+      <div>
+        <b id="pc">Glide</b>
+        <span id="status" role="status">Connecting</span>
+      </div>
+      <button type="button" id="openAbout" data-icon="info" aria-label="Theme and about"></button>
+    </header>
+
+    <main id="gate">
+      <h1 id="gateTitle">Connecting to your PC</h1>
+      <p id="gateText">This takes a moment.</p>
+      <form id="pinForm" hidden>
+        <input
+          id="pin"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          placeholder="000000"
+          aria-label="PIN shown on the PC"
+        />
+      </form>
+      <button type="button" id="again" class="main" data-icon="retry" hidden>Try again</button>
+    </main>
+
+    <main id="room" hidden>
+      <div id="empty" class="empty">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <path class="outline" d="M190 44h98v64h-98zM222 128h34M239 108v20" />
+          <path class="outline" d="M18 40h36a8 8 0 0 1 8 8v80a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8V48a8 8 0 0 1 8-8zM30 126h12" />
+          <path class="flight" d="M66 92c30 34 62 26 58 0s-38-20-32 4 44 14 56-24" />
+          <path class="wing" d="m134 56 42-20-24 34z" />
+          <path class="fold" d="m144 58 32-22-28 32-4 10z" />
+        </svg>
+        <h2>You are connected</h2>
+        <p>Send photos and files, or write a message. It shows up on the PC right away.</p>
+      </div>
+      <ul id="feed" class="feed" hidden></ul>
+      <p id="keepOpen" hidden>Keep this page open until the files have arrived.</p>
+      <form id="composer" class="composer">
+        <button type="button" id="photos" data-icon="photo" aria-label="Send photos and videos"></button>
+        <button type="button" id="files" data-icon="attach" aria-label="Send files"></button>
+        <textarea rows="1" placeholder="Write to your PC" aria-label="Message" dir="auto" autocapitalize="sentences"></textarea>
+        <button type="submit" class="main" data-icon="send" aria-label="Send"></button>
+      </form>
+      <input type="file" id="pickPhotos" accept="image/*,video/*" multiple hidden />
+      <input type="file" id="pickFiles" multiple hidden />
+    </main>
+
+    <div id="toast" role="status"></div>
+
+    <dialog id="about">
+      <h2>Glide</h2>
+      <label>Theme <select id="theme">
+        <option value="system">Same as the device</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select></label>
+      <p>Copyright (C) 2026 Vorpilo</p>
+      <p>Free software under the GNU General Public License, version 3 only, with no warranty.</p>
+      <p><a href="/license.txt" target="_blank" rel="noreferrer">View licence</a></p>
+      <p><a href="/third-party.txt" target="_blank" rel="noreferrer">Third-party licences</a></p>
+      <form method="dialog"><button class="main">Done</button></form>
+    </dialog>
+  </body>
+</html>

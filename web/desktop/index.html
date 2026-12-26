@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Glide</title>
+    <link rel="icon" href="/shared/logo.svg" />
+    <script src="/shared/theme.js"></script>
+    <link rel="stylesheet" href="/shared/base.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <aside>
+      <section id="pair">
+        <p id="away" class="hint" hidden></p>
+        <h1>Connect your phone</h1>
+        <div class="ticket">
+          <svg id="code" role="img" aria-label="QR code for the phone"></svg>
+          <p id="offline" hidden>This PC is not on a network yet. Connect it to Wi-Fi and the code shows up here.</p>
+        </div>
+        <ol>
+          <li>Put the phone on the same Wi-Fi as this PC.</li>
+          <li>Scan the code with the phone's camera.</li>
+          <li id="pinStep">Type this PIN on the phone.</li>
+        </ol>
+        <div id="pin" role="img"></div>
+        <label id="networks" hidden>
+          Network
+          <select></select>
+        </label>
+        <button type="button" id="help" class="quiet">Page does not open on the phone?</button>
+      </section>
+
+      <section id="ask" hidden>
+        <svg class="handset" viewBox="0 0 90 150" aria-hidden="true">
+          <rect x="4" y="4" width="82" height="142" rx="16" />
+          <path d="M36 16h18" />
+          <text x="45" y="90">?</text>
+        </svg>
+        <h1><span id="guest"></span> wants to connect</h1>
+        <p>Allow it only if this is your phone.</p>
+        <div class="choices">
+          <button type="button" id="allow" class="main">Allow</button>
+          <button type="button" id="deny">Turn away</button>
+        </div>
+      </section>
+
+      <section id="phone" hidden>
+        <svg class="handset" viewBox="0 0 90 150" aria-hidden="true">
+          <rect x="4" y="4" width="82" height="142" rx="16" />
+          <path d="M36 16h18" />
+          <path class="tick" d="m28 78 12 12 23-26" />
+        </svg>
+        <h1 id="phoneName"></h1>
+        <p>Connected. Anything you send shows up on both screens.</p>
+        <button type="button" id="disconnect" data-icon="power">Disconnect</button>
+      </section>
+
+      <nav>
+        <button type="button" id="openFolder" data-icon="folder">Received files</button>
+        <button type="button" id="openSettings" data-icon="gear">Settings</button>
+        <button type="button" id="openAbout" data-icon="info">About</button>
+      </nav>
+    </aside>
+
+    <main data-file-drop-target>
+      <div id="empty" class="empty">
+        <svg viewBox="0 0 300 150" aria-hidden="true">
+          <path class="outline" d="M12 44h98v64H12zM44 128h34M61 108v20" />
+          <path class="outline" d="M246 40h36a8 8 0 0 1 8 8v80a8 8 0 0 1-8 8h-36a8 8 0 0 1-8-8V48a8 8 0 0 1 8-8zM258 126h12" />
+          <path class="flight" d="M112 72c30 34 62 26 58 0s-38-20-32 4 44 24 66-14" />
+          <path class="wing" d="m192 48 42-20-24 34z" />
+          <path class="fold" d="m202 50 32-22-28 32-4 10z" />
+        </svg>
+        <h2>Drop files here</h2>
+        <p>Or write something below. It lands on your phone right away.</p>
+      </div>
+      <ul id="feed" class="feed" hidden></ul>
+      <div class="bottom">
+        <button type="button" id="clear" class="small" data-icon="sweep" hidden>Clear finished</button>
+        <form id="composer" class="composer">
+          <button type="button" id="attach" data-icon="attach" aria-label="Send files" title="Send files"></button>
+          <textarea rows="1" placeholder="Write to your phone" aria-label="Message" dir="auto"></textarea>
+          <button type="submit" class="main" data-icon="send" aria-label="Send" title="Send"></button>
+        </form>
+      </div>
+      <div class="drop" aria-hidden="true"><h2>Let go to send</h2></div>
+    </main>
+
+    <div id="toast" role="status"></div>
+
+    <dialog id="settings">
+      <h2>Settings</h2>
+      <div class="setting">
+        <div>
+          <b>Save files from the phone in</b>
+          <p id="saveFolder" class="path"></p>
+        </div>
+        <button type="button" id="pickFolder" class="small">Change</button>
+      </div>
+      <label class="setting">
+        <span><b>Theme</b><small>Colours of this window.</small></span>
+        <select id="theme">
+          <option value="system">Same as the device</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><b>Ask for the PIN</b><small>The phone has to type the PIN after scanning.</small></span>
+        <input type="checkbox" id="askPin" role="switch" />
+      </label>
+      <label class="setting">
+        <span><b>Ask me first</b><small>You allow each new phone here before it can connect.</small></span>
+        <input type="checkbox" id="askApproval" role="switch" />
+      </label>
+      <div class="setting">
+        <span><b>New code</b><small>Makes a new QR code and PIN and disconnects the phone.</small></span>
+        <button type="button" id="newCode" class="small">New code</button>
+      </div>
+      <form method="dialog"><button class="main">Done</button></form>
+    </dialog>
+
+    <dialog id="helpBox">
+      <h2>Page does not open on the phone?</h2>
+      <ul>
+        <li>Check that the phone uses Wi-Fi, not mobile data, and the same network as this PC.</li>
+        <li>
+          If Windows asked about Glide and the network, choose <b>Allow</b>. To change it later, search Windows for
+          "Allow an app through Windows Firewall" and tick both boxes next to Glide.
+        </li>
+        <li>
+          Guest, office and school Wi-Fi often keeps devices apart. Turn on the phone's hotspot, connect this PC to it
+          and scan the new code.
+        </li>
+      </ul>
+      <p>You can also type this address in Chrome to test the connection:</p>
+      <p id="address" class="path"></p>
+      <form method="dialog"><button class="main">Done</button></form>
+    </dialog>
+
+    <dialog id="about">
+      <div class="title">
+        <img src="/shared/logo.svg" alt="" width="56" height="56" />
+        <div>
+          <h2>Glide</h2>
+          <p>Copyright (C) 2026 Vorpilo</p>
+        </div>
+        <img src="gplv3.png" alt="GPLv3, free as in freedom" width="136" height="68" />
+      </div>
+      <p>This program comes with ABSOLUTELY NO WARRANTY, to the extent permitted by law.</p>
+      <p>
+        This is free software. You may redistribute it and/or modify it under the terms of the GNU General Public
+        License, version 3 only, as published by the Free Software Foundation.
+      </p>
+      <div class="choices">
+        <button type="button" class="small" data-text="/license.txt">View licence</button>
+        <button type="button" class="small" data-text="/third-party.txt">Third-party licences</button>
+        <button type="button" class="small" id="source">Source code</button>
+      </div>
+      <pre id="legal" tabindex="0" hidden></pre>
+      <form method="dialog"><button class="main">Done</button></form>
+    </dialog>
+
+    <dialog id="closing">
+      <h2>A file is still on its way</h2>
+      <p>If you close Glide now, it will not arrive.</p>
+      <form method="dialog" class="choices">
+        <button class="main">Keep going</button>
+        <button value="quit">Close anyway</button>
+      </form>
+    </dialog>
+  </body>
+</html>
