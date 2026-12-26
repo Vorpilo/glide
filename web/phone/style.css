@@ -4,12 +4,13 @@ body {
 }
 
 header {
-  --focus: #ffc21a;
+  --focus: #ffffff;
+  --ink: #ffffff;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 10px max(14px, env(safe-area-inset-left));
-  background: var(--brand-glow);
+  background: var(--panel);
   color: #fff;
 
   & div {
@@ -36,19 +37,17 @@ header {
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: var(--sun);
+      background: var(--accent);
     }
 
     &.online::before {
-      background: #6fe0a4;
+      background: #a5e39b;
     }
   }
 
   & button {
     width: 44px;
     padding: 0;
-    background: rgb(255 255 255 / 12%);
-    color: #fff;
   }
 }
 
@@ -85,7 +84,7 @@ main {
   height: 76px;
   margin-top: 8px;
   border: 2px solid var(--link);
-  border-radius: 22px;
+  border-radius: 12px;
   background: var(--surface);
   text-align: center;
   font-size: 2.25rem;
@@ -107,6 +106,45 @@ main {
 
 .feed {
   padding: 16px 12px;
+  overflow-x: clip;
+}
+
+/* Up and down scrolls the list, sideways slides a card off it. */
+.item {
+  position: relative;
+  touch-action: pan-y;
+  transition: translate 0.2s ease-out;
+
+  &.sliding {
+    transition: none;
+  }
+}
+
+.bin {
+  position: absolute;
+  inset-block: 0;
+  left: calc(100% + 12px);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-block: auto;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--ink);
+  scale: 0.8;
+  transition: scale 0.15s, background-color 0.15s;
+
+  &.left {
+    left: auto;
+    right: calc(100% + 12px);
+  }
+
+  &.ready {
+    background: #c9302a;
+    color: #fff;
+    scale: 1;
+  }
 }
 
 /* One long press picks the whole text, ready for Copy. */
@@ -129,6 +167,20 @@ main {
   color: var(--soft);
 }
 
+#clear,
+#undo {
+  align-self: center;
+  margin-block: 6px;
+}
+
+#undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
 .composer {
   margin: 4px 10px max(10px, env(safe-area-inset-bottom));
 
@@ -142,7 +194,7 @@ main {
   margin-left: 8px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner);
   background: var(--page);
 }
 
@@ -152,7 +204,7 @@ main {
   margin-inline: auto;
   padding: 22px 18px max(22px, env(safe-area-inset-bottom));
   border: 0;
-  border-radius: 28px 28px 0 0;
+  border-radius: 16px 16px 0 0;
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 -10px 40px rgb(0 0 0 / 25%);
@@ -165,7 +217,7 @@ main {
   }
 
   &::backdrop {
-    background: rgb(14 8 38 / 60%);
+    background: rgb(20 6 12 / 60%);
   }
 
   & h2,
@@ -182,7 +234,8 @@ main {
     flex-direction: column;
     gap: 8px;
     padding: 6px 0;
-    border-radius: 18px;
+    border: 0;
+    border-radius: var(--round);
     background: none;
     color: var(--ink);
     font-size: 0.875rem;
@@ -191,6 +244,7 @@ main {
   & .icon {
     width: 60px;
     height: 60px;
+    margin: 0;
     padding: 16px;
     border-radius: 50%;
     background: var(--disc);
@@ -224,7 +278,7 @@ dialog {
   width: min(420px, calc(100vw - 32px));
   padding: 24px;
   border: 0;
-  border-radius: 26px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
 
@@ -234,7 +288,7 @@ dialog {
   }
 
   &::backdrop {
-    background: rgb(14 8 38 / 60%);
+    background: rgb(20 6 12 / 60%);
   }
 
   & a {
@@ -244,6 +298,13 @@ dialog {
 
   & form {
     justify-self: end;
+  }
+}
+
+/* The outer screen of a folded phone. */
+@media (max-width: 330px) {
+  #choose:popover-open {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -261,4 +322,9 @@ dialog {
   75% {
     translate: 8px;
   }
+}
+
+/* Above the message box and Clear finished. */
+#toast {
+  bottom: 148px;
 }

@@ -20,7 +20,7 @@ import (
 const (
 	maxText     = 200_000 // bytes in one text
 	maxFeed     = 2000    // items kept before the oldest finished ones go
-	maxIncoming = 8       // files a phone can have open at once
+	maxIncoming = 100     // unfinished files from the phone, most of them paused
 	pairingTime = 3 * time.Minute
 	awayTime    = 10 * time.Minute // how long a phone may be gone and come back
 )
@@ -180,6 +180,7 @@ func (h *Hub) find(id ID) *Item {
 
 func (h *Hub) add(item *Item) {
 	item.Time = time.Now()
+	item.offered = h.paired != nil
 	h.items = append(h.items, item)
 	if len(h.items) > maxFeed {
 		if oldest := slices.IndexFunc(h.items, func(i *Item) bool { return !i.active() }); oldest >= 0 {
@@ -256,12 +257,30 @@ func (h *Hub) Path(id ID) (string, bool) {
 	return item.path, true
 }
 
-// Stop ends a moving or paused file from the PC side.
+// Hold pauses a file on both sides until someone resumes it.
+func (h *Hub) Hold(id ID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if item := h.find(id); item != nil {
+		h.hold(item)
+	}
+}
+
+// Resume lets a held file go on from where it was.
+func (h *Hub) Resume(id ID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if item := h.find(id); item != nil {
+		h.resume(item)
+	}
+}
+
+// Stop cancels an unfinished file on both sides.
 func (h *Hub) Stop(id ID) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if item := h.find(id); item != nil {
-		h.stop(item, Stopped)
+		h.stop(item)
 	}
 }
 
@@ -270,7 +289,7 @@ func (h *Hub) Remove(id ID) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if item := h.find(id); item != nil {
-		h.stop(item, Stopped)
+		h.stop(item)
 		if !item.active() {
 			h.remove(item)
 		}
@@ -281,18 +300,22 @@ func (h *Hub) Remove(id ID) {
 func (h *Hub) Clear() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.clear()
+}
+
+func (h *Hub) clear() {
 	for _, item := range slices.Clone(h.items) {
-		if !item.active() {
+		if item.finished() {
 			h.remove(item)
 		}
 	}
 }
 
-// Busy reports whether a file is on its way right now.
+// Busy reports whether closing Glide now would cut off a file.
 func (h *Hub) Busy() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return slices.ContainsFunc(h.items, func(i *Item) bool { return i.Status == Moving })
+	return slices.ContainsFunc(h.items, func(i *Item) bool { return i.Status == Moving || i.Status == Held })
 }
 
 // Change replaces the settings.
@@ -405,8 +428,15 @@ func (h *Hub) handle(ctx context.Context, helpers *sync.WaitGroup, c *client, m 
 		return errProtocol
 	}
 
-	if m.Type == "text" {
+	switch m.Type {
+	case "text":
 		return h.textFromPhone(c, m)
+	case "clear":
+		h.clear()
+		return nil
+	case "bye":
+		h.forgetPhone("The phone disconnected")
+		return nil
 	}
 	item := h.find(m.ID)
 	if item == nil {
@@ -421,14 +451,14 @@ func (h *Hub) handle(ctx context.Context, helpers *sync.WaitGroup, c *client, m 
 		h.got(item, m.Offset)
 	case "saved":
 		h.saved(item)
+	case "hold":
+		h.hold(item)
+	case "resume":
+		h.resume(item)
 	case "stop":
-		if item.From == Phone {
-			h.stop(item, Stopped)
-		} else {
-			h.stop(item, Ready)
-		}
+		h.stop(item)
 	case "remove":
-		if item.From == Phone && !item.active() {
+		if !item.active() {
 			h.remove(item)
 		}
 	default:
@@ -503,8 +533,10 @@ func (h *Hub) giveUp() {
 // pause marks everything that was moving as waiting for the phone.
 func (h *Hub) pause() {
 	for in := range maps.Values(h.incoming) {
-		in.item.Status = Paused
-		h.touch(in.item)
+		if in.item.Status == Moving {
+			in.item.Status = Paused
+			h.touch(in.item)
+		}
 	}
 	for out := range maps.Values(h.outgoing) {
 		out.stop()

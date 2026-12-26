@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -65,7 +66,7 @@ func dialWith(t *testing.T, h *Hub, address string, key [secure.KeySize]byte) *t
 		defer closeLinks()
 		h.Serve(context.Background(), pcLink, address)
 	}()
-	channel, err := secure.Dial(t.Context(), phoneLink, key)
+	channel, err := secure.Dial(t.Context(), phoneLink, key, secure.App)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -574,6 +575,51 @@ func TestNewPhoneEndsTheOldOnesFiles(t *testing.T) {
 	})
 }
 
+func TestUnfinishedFilesStayOutOfSight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		second := t.TempDir()
+		h := testHub(t, Settings{})
+		first := h.State().Settings.SaveFolder
+		p, _ := connect(t, h)
+		hidden := func(folder string) bool {
+			info, err := os.Stat(filepath.Join(folder, partsFolder))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info.Sys().(*syscall.Win32FileAttributeData).FileAttributes&syscall.FILE_ATTRIBUTE_HIDDEN != 0
+		}
+		gone := func(folder string) bool {
+			_, err := os.Stat(filepath.Join(folder, partsFolder))
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		start := func() ID {
+			id := NewID()
+			p.say(fromPhone{Type: "send", ID: id, Name: "a.jpg", Size: 10})
+			p.next(id)
+			return id
+		}
+
+		one, two := start(), start()
+		h.Change(Settings{SaveFolder: second})
+		three := start()
+		if !hidden(first) || !hidden(second) {
+			t.Fatal("the folder for unfinished files can be seen")
+		}
+		p.upload(one, make([]byte, 10), 0, 10)
+		p.item(one, Done)
+		if gone(first) {
+			t.Fatal("the folder went away while a file still needed it")
+		}
+		h.Stop(two)
+		p.upload(three, make([]byte, 10), 0, 10)
+		p.item(three, Done)
+		synctest.Wait()
+		if !gone(first) || !gone(second) {
+			t.Fatal("the folder for unfinished files was left behind")
+		}
+	})
+}
+
 func TestSweepRemovesOnlyPartFiles(t *testing.T) {
 	folder := t.TempDir()
 	parts := filepath.Join(folder, partsFolder)
@@ -665,6 +711,33 @@ func TestPhoneThatStaysAwayIsForgotten(t *testing.T) {
 	})
 }
 
+func TestPhoneThatSaysGoodbyeIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		id := NewID()
+		p.say(fromPhone{Type: "send", ID: id, Name: "a.bin", Size: 10})
+		p.next(id)
+		p.say(fromPhone{Type: "bye"})
+		p.state(stateEnded)
+		<-p.ended
+		if s := h.State(); s.Phone != nil {
+			t.Fatalf("the phone is still there: %+v", s)
+		}
+		if got := h.Items()[0].Status; got != Failed {
+			t.Fatalf("the unfinished file is %q", got)
+		}
+
+		// Neither its code nor its token opens the door again.
+		back := dialWith(t, h, "10.0.0.2", p.key)
+		back.hello(testDevice, token)
+		<-back.ended
+		next := dial(t, h, "10.0.0.7")
+		next.hello(strings.Repeat("b", 32), "")
+		next.state(stateReady)
+	})
+}
+
 func TestReturningInTimeStopsTheClock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := testHub(t, Settings{})
@@ -722,5 +795,224 @@ func TestWaitingPhoneOutlastsTheOneThatLeft(t *testing.T) {
 		}
 		h.Allow()
 		guest.state(stateReady)
+	})
+}
+
+func TestSavedCountsOnlyForThePhoneThatSaved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		path := filepath.Join(t.TempDir(), "a.txt")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SendFiles([]string{path}); err != nil {
+			t.Fatal(err)
+		}
+		id := h.Items()[0].ID
+		p.say(fromPhone{Type: "fetch", ID: id})
+		p.say(fromPhone{Type: "saved", ID: id})
+		p.item(id, Done)
+		p.hangUp()
+		<-p.ended
+
+		p = dialWith(t, h, "10.0.0.2", p.key)
+		p.hello(testDevice, token)
+		p.item(id, Done)
+		later, _ := offerFile(t, h, []byte("for the first phone"))
+		if p.item(later, Ready).Ask {
+			t.Fatal("the first phone has to ask for its own file")
+		}
+		p.hangUp()
+		<-p.ended
+
+		other := dial(t, h, "10.0.0.3")
+		other.hello(strings.Repeat("a", 32), "")
+		for _, old := range []ID{id, later} {
+			if !other.item(old, Ready).Ask {
+				t.Fatal("another phone gets files that were not meant for it")
+			}
+		}
+		fresh, _ := offerFile(t, h, []byte("for the other phone"))
+		if other.item(fresh, Ready).Ask {
+			t.Fatal("the other phone has to ask for its own file")
+		}
+	})
+}
+
+func TestFilesAddedBeforeThePhoneAreMeantForIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		id, _ := offerFile(t, h, []byte("early"))
+		p, _ := connect(t, h)
+		if p.item(id, Ready).Ask {
+			t.Fatal("the phone has to ask for a file that waited for it")
+		}
+	})
+}
+
+func TestThePhoneRemovesWhatIsNotOnItsWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, _ := connect(t, h)
+		if err := h.SendText("from the PC"); err != nil {
+			t.Fatal(err)
+		}
+		text, moving := h.Items()[0].ID, NewID()
+		p.say(fromPhone{Type: "send", ID: moving, Name: "a.jpg", Size: 100})
+		p.next(moving)
+		p.say(fromPhone{Type: "remove", ID: moving})
+		p.say(fromPhone{Type: "remove", ID: text})
+		p.expect("remove", func(m heard) bool { return m.Type == "remove" && m.ID == text })
+		if left := h.Items(); len(left) != 1 || left[0].ID != moving {
+			t.Fatalf("%d items are left", len(left))
+		}
+	})
+}
+
+func TestClearKeepsWhatIsNotFinished(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, _ := connect(t, h)
+		waiting, _ := offerFile(t, h, []byte("waiting"))
+		cancelled, _ := offerFile(t, h, []byte("cancelled"))
+		p.say(fromPhone{Type: "stop", ID: cancelled}) // before its turn came
+		p.item(cancelled, Stopped)
+		moving, text := NewID(), NewID()
+		p.say(fromPhone{Type: "send", ID: moving, Name: "a.jpg", Size: 100})
+		p.say(fromPhone{Type: "text", ID: text, Text: "hello"})
+		p.item(text, Done)
+		p.say(fromPhone{Type: "clear"})
+		for range 2 {
+			p.expect("remove", func(m heard) bool { return m.Type == "remove" && (m.ID == cancelled || m.ID == text) })
+		}
+		h.Clear()
+		left := h.Items()
+		if len(left) != 2 || left[0].ID != waiting || left[1].ID != moving {
+			t.Fatalf("%d items are left", len(left))
+		}
+	})
+}
+
+func TestHoldingAnUpload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, token := connect(t, h)
+		id, content := NewID(), randomBytes(3<<20)
+		send := fromPhone{Type: "send", ID: id, Name: "film.mp4", Size: int64(len(content))}
+		p.say(send)
+		p.upload(id, content, p.next(id), 1<<20)
+		p.upload(id, content, 1<<20, 1<<20+chunkSize) // too little to be told about
+		synctest.Wait()
+		h.Hold(id)
+		p.item(id, Held)
+		p.expect("the exact amount", func(m heard) bool { return m.Type == "ack" && m.Offset == 1<<20+chunkSize })
+		p.upload(id, content, 1<<20+chunkSize, 2<<20) // already on its way
+		synctest.Wait()
+
+		p.say(send) // asking again does not wake it up
+		p.item(id, Held)
+		p.hangUp()
+		<-p.ended
+		if got := h.Items()[0]; got.Status != Held || got.Done != 2<<20 {
+			t.Fatalf("after the drop the file is %s at %d", got.Status, got.Done)
+		}
+		p = dialWith(t, h, "10.0.0.9", p.key)
+		p.hello(testDevice, token)
+		p.item(id, Held)
+
+		p.say(fromPhone{Type: "resume", ID: id})
+		p.upload(id, content, p.next(id), 2<<20+chunkSize)
+		p.say(fromPhone{Type: "hold", ID: id})
+		p.item(id, Held)
+		h.Resume(id)
+		from := p.next(id)
+		if from != 2<<20+chunkSize {
+			t.Fatalf("goes on at %d", from)
+		}
+		p.upload(id, content, from, int64(len(content)))
+		p.item(id, Done)
+		path, _ := h.Path(id)
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, content) {
+			t.Fatalf("the file differs: %d bytes, %v", len(got), err)
+		}
+	})
+}
+
+func TestHoldingADownload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		content := randomBytes(3 * window)
+		id, _ := offerFile(t, h, content)
+		p, token := connect(t, h)
+		got := p.download(id, nil, 1<<20)
+		h.Hold(id)
+		p.item(id, Held)
+		p.say(fromPhone{Type: "fetch", ID: id}) // sent before the phone knew
+		p.item(id, Held)
+		got = append(got, content[len(got):len(got)+chunkSize]...) // was on its way
+		p.say(fromPhone{Type: "got", ID: id, Offset: int64(len(got))})
+		synctest.Wait()
+		if done := h.Items()[0].Done; done != int64(len(got)) {
+			t.Fatalf("the PC shows %d bytes, the phone %d", done, len(got))
+		}
+
+		p.say(fromPhone{Type: "resume", ID: id})
+		p.expect("resume", func(m heard) bool { return m.Type == "resume" && m.ID == id })
+		got = p.download(id, got, 2<<20)
+		p.say(fromPhone{Type: "hold", ID: id})
+		p.item(id, Held)
+		p.hangUp()
+		<-p.ended
+		h.Resume(id)
+		if status := h.Items()[0].Status; status != Paused {
+			t.Fatalf("resumed without a phone it is %s", status)
+		}
+
+		p = dialWith(t, h, "10.0.0.9", p.key)
+		p.hello(testDevice, token)
+		p.item(id, Paused)
+		got = p.download(id, got, len(content))
+		h.Hold(id) // too late, the phone has it all
+		p.say(fromPhone{Type: "saved", ID: id})
+		p.item(id, Done)
+		if !bytes.Equal(got, content) {
+			t.Fatal("the phone got a different file")
+		}
+	})
+}
+
+func TestCancellingFromEitherSide(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := testHub(t, Settings{})
+		p, _ := connect(t, h)
+		for _, held := range []bool{false, true} {
+			for _, fromPC := range []bool{false, true} {
+				down, _ := offerFile(t, h, randomBytes(2*window))
+				p.download(down, nil, 1<<20)
+				up := NewID()
+				p.say(fromPhone{Type: "send", ID: up, Name: "film.mp4", Size: 1 << 20})
+				p.next(up)
+				for _, id := range []ID{down, up} {
+					if held {
+						h.Hold(id)
+						p.item(id, Held)
+					}
+					if fromPC {
+						h.Stop(id)
+					} else {
+						p.say(fromPhone{Type: "stop", ID: id})
+					}
+					p.item(id, Stopped)
+					h.Resume(id)
+				}
+				synctest.Wait()
+				for _, item := range h.Items() {
+					if item.Status != Stopped {
+						t.Fatalf("%s is %s, held %v, from the PC %v", item.Name, item.Status, held, fromPC)
+					}
+				}
+			}
+		}
 	})
 }

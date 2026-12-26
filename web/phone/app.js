@@ -1,6 +1,7 @@
-import { Feed, composer, fileSize, toast } from '/shared/feed.js';
+import { Feed, composer, fileSize, isActive, isFinished, toast } from '/shared/feed.js';
 import { drawIcons } from '/shared/icons.js';
 import { Channel, concat } from './channel.js';
+import { swipe } from './swipe.js';
 import { Downloads, Uploads, newID } from './transfers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,7 @@ const pingEvery = 10_000;
 const silenceLimit = 25_000;
 const answerLimit = 5_000;
 const maxTextBytes = 200_000;
+const undoTime = 5_000;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -67,6 +69,10 @@ const known = new Map(); // items as the PC last described them
 const unsent = new Map(); // texts the PC has not confirmed
 const saved = new Map(); // finished downloads, to save once more
 const lost = new Map(); // uploads that did not make it, to send once more
+const cancelled = new Set(); // files the PC has not cancelled yet
+const removed = new Set(); // out of sight, until the PC has removed them too
+let undoable; // the last one of these, which can still come back
+let undoTimer;
 let synced = new Set();
 
 const link = {
@@ -89,18 +95,24 @@ const feed = new Feed($('feed'), {
         return size;
       case 'paused':
         return `${size} · Goes on when the PC is back`;
+      case 'held':
+        return `${fileSize(item.done)} of ${size} · Paused`;
       case 'done':
-        return `${size} · ${item.from === 'phone' ? 'On the PC' : 'Saved'}`;
+        return `${size} · ${item.from === 'phone' ? 'On the PC' : 'Received'}`;
       case 'stopped':
-        return `${size} · Stopped`;
+        return `${size} · Cancelled`;
       default:
         return item.error;
     }
   },
   actions(item) {
     if (item.kind === 'text') return [];
-    const stop = { label: 'Stop', icon: 'x', run: ({ id }) => stopFile(id) };
-    if (['queued', 'moving', 'paused'].includes(item.status)) return [stop];
+    const cancel = { label: 'Cancel', icon: 'x', run: ({ id }) => cancelFile(id) };
+    if (item.status === 'queued') return [cancel];
+    if (item.status === 'held') {
+      return [{ label: 'Resume', icon: 'play', main: true, run: ({ id }) => sayNow({ type: 'resume', id }) }, cancel];
+    }
+    if (isActive(item)) return [{ label: 'Pause', icon: 'pause', run: ({ id }) => holdFile(id) }, cancel];
     if (item.from === 'phone') {
       const again = { label: 'Send again', icon: 'retry', main: true, run: ({ id }) => sendAgain(id) };
       return item.status !== 'done' && lost.has(item.id) ? [again] : [];
@@ -131,7 +143,7 @@ const downloads = new Downloads(
   ({ id, status, done }) => draw(id, { ...known.get(id), status, done }),
   (file, blob) => {
     saved.set(file.id, { name: file.name, blob });
-    save(file.id);
+    saveInTurn(file.id);
     draw(file.id, { ...known.get(file.id), status: 'done' });
   },
 );
@@ -142,29 +154,82 @@ function draw(id, item) {
 }
 
 function showRoom() {
-  $('empty').hidden = feed.size > 0;
-  $('feed').hidden = feed.size === 0;
+  const items = feed.items.filter(({ id }) => !removed.has(id));
+  $('empty').hidden = items.length > 0;
+  $('feed').hidden = items.length === 0;
   $('keepOpen').hidden = !uploads.busy && !downloads.busy;
+  $('undo').hidden = !undoable;
+  $('clear').hidden = Boolean(undoable) || !items.some(isFinished);
+  if (items.some(isFinished) && !memory.get('swipeShown')) {
+    memory.set('swipeShown', 'yes');
+    toast('Slide a message or file sideways to take it off the list. Saved files stay.');
+  }
+}
+
+function canRemove(id) {
+  const item = feed.item(id);
+  return isFinished(item) || item.status === 'ready';
+}
+
+// Takes an item out of sight. The PC hears about it once Undo is over.
+function takeOff(id) {
+  finishRemoval();
+  removed.add(id);
+  undoable = id;
+  undoTimer = setTimeout(finishRemoval, undoTime);
+  feed.show(id, false);
+  showRoom();
+}
+
+function finishRemoval() {
+  if (!undoable) return;
+  link.say({ type: 'remove', id: undoable });
+  forgetUndo();
+}
+
+function forgetUndo() {
+  clearTimeout(undoTimer);
+  undoable = undefined;
+  showRoom();
+}
+
+function undoRemoval() {
+  removed.delete(undoable);
+  feed.show(undoable, true);
+  forgetUndo();
 }
 
 function drop(id) {
   known.delete(id);
   lost.delete(id);
   saved.delete(id);
+  cancelled.delete(id);
+  removed.delete(id);
   uploads.end(id);
   downloads.end(id);
   feed.remove(id);
-  showRoom();
+  if (id === undoable) forgetUndo();
+  else showRoom();
 }
 
 // A page that was reloaded no longer holds the file and asks the PC for it.
 function saveAgain(id) {
-  if (saved.has(id)) save(id);
+  if (saved.has(id)) saveInTurn(id);
   else downloads.start(known.get(id));
 }
 
-function save(id) {
-  const { name, blob } = saved.get(id);
+// Browsers drop files when more than ten are saved within a second.
+let lastSave = Promise.resolve();
+
+function saveInTurn(id) {
+  const file = saved.get(id);
+  lastSave = lastSave.then(async () => {
+    save(file);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+}
+
+function save({ name, blob }) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -180,16 +245,28 @@ function sendAgain(id) {
   uploads.add(file);
 }
 
-function stopFile(id) {
-  if (known.has(id)) {
-    link.say({ type: 'stop', id });
-    if (known.get(id).from === 'pc') {
-      downloads.end(id);
-      draw(id, { ...known.get(id), status: 'ready' });
-    }
+function holdFile(id) {
+  uploads.hold(id);
+  downloads.hold(id);
+}
+
+function sayNow(message) {
+  if (online) link.say(message);
+  else toast('Your PC is not connected right now. Try again in a moment.');
+}
+
+function cancelFile(id) {
+  if (!known.has(id)) {
+    drop(id);
     return;
   }
-  drop(id);
+  const upload = uploads.get(id);
+  if (upload) lost.set(id, upload);
+  uploads.end(id);
+  downloads.end(id);
+  cancelled.add(id);
+  link.say({ type: 'stop', id });
+  draw(id, { ...known.get(id), status: 'stopped' });
 }
 
 function sendText(text) {
@@ -228,6 +305,9 @@ function hear(message) {
     case 'ack':
       uploads.acknowledge(message.id, message.offset);
       break;
+    case 'resume':
+      if (!downloads.get(message.id)) downloads.start(known.get(message.id));
+      break;
     case 'remove':
       drop(message.id);
       break;
@@ -239,16 +319,25 @@ function hearItem(item) {
   known.set(item.id, item);
   synced.add(item.id);
   unsent.delete(item.id);
-  const moving = item.status === 'moving' || item.status === 'paused';
   const upload = uploads.get(item.id);
-  if (moving && upload) return; // this page knows its own progress best
-  if (moving && item.from === 'phone') {
-    link.say({ type: 'stop', id: item.id }); // its file went away with an old page
+  if (isActive(item) || item.status === 'ready') {
+    if (cancelled.has(item.id) || saved.has(item.id)) return;
+    const side = item.from === 'phone' ? uploads : downloads;
+    if (side.get(item.id)) {
+      // This page knows its own progress best.
+      if (item.status === 'held') side.held(item.id);
+      else side.proceed(item.id);
+      return;
+    }
+    if (item.from === 'phone') {
+      link.say({ type: 'stop', id: item.id }); // its file went away with an old page
+    } else if (item.status !== 'held') {
+      if (item.ask) draw(item.id, { ...item, status: 'ready' });
+      else downloads.start(item);
+      return;
+    }
   }
-  if (moving && item.from === 'pc') {
-    if (!downloads.get(item.id)) draw(item.id, { ...item, status: 'ready' });
-    return;
-  }
+  cancelled.delete(item.id);
   if (upload) {
     if (item.status !== 'done') lost.set(item.id, upload);
     uploads.end(item.id);
@@ -286,6 +375,8 @@ function enter(token) {
   $('room').hidden = false;
   showStatus('Connected');
   for (const { id, text } of unsent.values()) link.say({ type: 'text', id, text });
+  for (const id of cancelled) link.say({ type: 'stop', id });
+  for (const id of removed) if (id !== undoable) link.say({ type: 'remove', id });
   uploads.resume();
   downloads.resume();
   showRoom();
@@ -382,7 +473,10 @@ setInterval(() => {
 }, pingEvery);
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) {
+    finishRemoval(); // the page may never come back
+    return;
+  }
   if (retryTimer) connect();
   else checkConnection();
 });
@@ -395,7 +489,7 @@ window.addEventListener('hashchange', () => {
 });
 
 window.addEventListener('beforeunload', (event) => {
-  if (uploads.busy || downloads.busy) event.preventDefault();
+  if ((channel || retryTimer) && (uploads.busy || downloads.busy)) event.preventDefault();
 });
 
 if (!memory.get('device')) memory.set('device', newID());
@@ -410,6 +504,9 @@ for (const choice of document.querySelectorAll('[data-accept]')) {
   });
 }
 $('pick').addEventListener('change', ({ target }) => sendFiles(target));
+swipe($('feed'), { allowed: canRemove, gone: takeOff });
+$('undo').querySelector('button').addEventListener('click', undoRemoval);
+$('clear').addEventListener('click', () => sayNow({ type: 'clear' }));
 $('openAbout').addEventListener('click', () => $('about').showModal());
 $('again').addEventListener('click', () => {
   showGate('connecting');

@@ -1,5 +1,5 @@
 import { Call, Events } from '/wails/runtime.js';
-import { Feed, composer, fileSize, flash, toast } from '/shared/feed.js';
+import { Feed, composer, fileSize, flash, isActive, isFinished, toast } from '/shared/feed.js';
 import { drawIcons } from '/shared/icons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,13 +23,16 @@ const feed = new Feed($('feed'), {
     const size = fileSize(item.size);
     switch (item.status) {
       case 'ready':
-        return state.phone?.online ? `${size} · Tap Save on the phone` : `${size} · Waiting for a phone`;
+        if (!state.phone?.online) return `${size} · Waiting for a phone`;
+        return `${size} · ${item.ask ? 'Tap Save on the phone' : 'Waiting for its turn'}`;
       case 'paused':
         return `${size} · Paused until the phone is back`;
+      case 'held':
+        return `${fileSize(item.done)} of ${size} · Paused`;
       case 'done':
-        return `${size} · ${item.from === 'pc' ? 'Saved on the phone' : 'Received'}`;
+        return `${size} · ${item.from === 'pc' ? 'On the phone' : 'Received'}`;
       case 'stopped':
-        return `${size} · Stopped`;
+        return `${size} · Cancelled`;
       default:
         return item.error;
     }
@@ -40,8 +43,11 @@ const feed = new Feed($('feed'), {
       const copy = async ({ text }, button) => (await glide('Copy', text)) && flash(button, 'Copied');
       return [{ label: 'Copy', icon: 'copy', run: copy }, remove];
     }
-    if (item.status === 'moving' || item.status === 'paused') {
-      return [{ label: 'Stop', icon: 'x', run: ({ id }) => glide('Stop', id) }];
+    if (isActive(item)) {
+      const pause = { label: 'Pause', icon: 'pause', run: ({ id }) => glide('Hold', id) };
+      const resume = { label: 'Resume', icon: 'play', main: true, run: ({ id }) => glide('Resume', id) };
+      const cancel = { label: 'Cancel', icon: 'x', run: ({ id }) => glide('Stop', id) };
+      return item.status === 'held' ? [resume, cancel] : [pause, cancel];
     }
     if (item.from === 'phone' && item.status === 'done') {
       return [
@@ -57,9 +63,13 @@ const feed = new Feed($('feed'), {
 function showState(next) {
   state = next;
   const { phone, asking, settings, pin } = state;
+  const connected = !asking && Boolean(phone?.online);
   $('ask').hidden = !asking;
-  $('phone').hidden = Boolean(asking) || !phone?.online;
-  $('pair').hidden = Boolean(asking) || Boolean(phone?.online);
+  $('pair').hidden = Boolean(asking) || connected;
+  $('phone').hidden = $('disconnect').hidden = !connected;
+  $('nobody').hidden = connected;
+  if (asking || connected) $('helpBox').close();
+  if (asking) for (const id of ['settings', 'about']) $(id).close(); // the question would be stuck behind them
   $('guest').textContent = asking;
   $('phoneName').textContent = phone?.name ?? '';
   $('away').hidden = !phone;
@@ -92,6 +102,7 @@ function showLink({ address, code, chosen, options }) {
     $('code').setAttribute('viewBox', `0 0 ${code.size} ${code.size}`);
     $('code').replaceChildren(path);
   }
+  $('test').hidden = !address;
   $('address').textContent = address;
   const networks = $('networks').querySelector('select');
   networks.replaceChildren(
@@ -108,9 +119,17 @@ function showChanges({ state: next, items, removed }) {
 }
 
 function showFeed() {
+  if (!feed.items.some(isActive)) $('leaving').close(); // nothing left to wait for
   $('empty').hidden = feed.size > 0;
   $('feed').hidden = feed.size === 0;
-  $('clear').hidden = !feed.items.some(({ status }) => status !== 'moving' && status !== 'paused');
+  $('bar').hidden = feed.size === 0 && $('phone').hidden;
+  $('clear').hidden = !feed.items.some(isFinished);
+}
+
+// Asks first while a file is on its way, because it does not go on after this.
+function disconnect() {
+  if (feed.items.some(isActive)) $('leaving').showModal();
+  else glide('NewCode');
 }
 
 function onClick(id, run) {
@@ -124,8 +143,8 @@ onClick('attach', () => glide('PickFiles'));
 onClick('clear', () => glide('Clear'));
 onClick('allow', () => glide('Allow'));
 onClick('deny', () => glide('Deny'));
-onClick('disconnect', () => glide('NewCode'));
-onClick('newCode', () => glide('NewCode'));
+onClick('disconnect', disconnect);
+onClick('newCode', disconnect);
 onClick('openFolder', () => glide('OpenSaveFolder'));
 onClick('pickFolder', () => glide('PickSaveFolder'));
 onClick('openSettings', () => $('settings').showModal());
@@ -139,6 +158,10 @@ for (const id of ['askPin', 'askApproval']) {
     if (!(await glide('SetChecks', $('askPin').checked, $('askApproval').checked))) showState(state);
   });
 }
+$('leaving').addEventListener('close', () => {
+  if ($('leaving').returnValue === 'disconnect') glide('NewCode');
+  $('leaving').returnValue = '';
+});
 $('closing').addEventListener('close', () => {
   if ($('closing').returnValue === 'quit') glide('Quit');
   $('closing').returnValue = '';

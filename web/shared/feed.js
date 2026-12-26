@@ -10,6 +10,16 @@ const fileTypes = {
   paper: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv', 'odt', 'ods', 'epub'],
 };
 
+// Says whether a file is still unfinished and can go on or be cancelled.
+export function isActive({ status }) {
+  return status === 'moving' || status === 'paused' || status === 'held';
+}
+
+// Says whether an item can be cleared off the list.
+export function isFinished({ status }) {
+  return status === 'done' || status === 'failed' || status === 'stopped';
+}
+
 export function fileSize(bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let unit = 0;
@@ -23,7 +33,7 @@ export function fileSize(bytes) {
 function timeLeft(seconds) {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s left`;
   if (seconds < 3600) return `${Math.round(seconds / 60)} min left`;
-  return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min left`;
+  return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left`;
 }
 
 // Speed looks at the last few seconds, so the number stays calm.
@@ -118,6 +128,10 @@ export class Feed {
     if (atEnd || item.from === this.#side) this.#list.scrollTop = this.#list.scrollHeight;
   }
 
+  show(id, visible) {
+    this.#rows.get(id).element.hidden = !visible;
+  }
+
   remove(id) {
     this.#rows.get(id)?.element.remove();
     this.#rows.delete(id);
@@ -125,6 +139,7 @@ export class Feed {
 
   #row(item) {
     const element = make('li', `item ${item.kind} ${item.from === this.#side ? 'mine' : 'theirs'}`);
+    element.dataset.id = item.id;
     const time = make('time', '', clock.format(new Date(item.time)));
     return { element, time, buttons: make('div', 'buttons'), speed: new Speed(), look: '' };
   }
@@ -159,10 +174,11 @@ export class Feed {
     row.item = item;
     row.element.dataset.status = item.status;
     if (item.kind === 'file') {
+      if (item.status !== 'moving') row.speed = new Speed();
       row.speed.note(item.done);
       row.bar.max = item.size || 1;
       row.bar.value = item.done;
-      row.bar.hidden = item.status !== 'moving' && item.status !== 'paused';
+      row.bar.hidden = !isActive(item);
       row.note.textContent = item.status === 'moving' ? this.#progress(row, item) : this.#note(item);
     }
     const actions = this.#actions(item);

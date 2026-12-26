@@ -13,7 +13,7 @@ import (
 var Files embed.FS
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; " +
-	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	"connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // Page serves one of the pages, "desktop" or "phone", with the shared files
 // and the given texts, such as licences, by path. Only files that came with

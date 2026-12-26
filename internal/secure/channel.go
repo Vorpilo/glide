@@ -1,15 +1,20 @@
 // Package secure carries encrypted messages between the PC and one phone.
 //
 // Both sides know a 256-bit pairing key from the QR code. Every connection
-// starts with 32 fresh random bytes from each side. HKDF-SHA512 turns the
-// pairing key and those bytes into two one-time keys, one per direction, and
-// each message is sealed with XSalsa20-Poly1305 (NaCl secretbox) under a
-// message counter. A copied, reordered, altered or replayed message fails to
-// open and ends the connection.
+// starts with a fresh X25519 public key from each side. HKDF-SHA512 turns the
+// pairing key and the secret those two agree on into two one-time keys, one per
+// direction, and each message is sealed under a message counter. The Android app
+// uses ChaCha20-Poly1305, which Android does natively, and the phone page uses
+// XSalsa20-Poly1305 (NaCl secretbox). Both have keys of their own. A copied,
+// reordered, altered or replayed message fails to open and ends the connection.
+// The private halves are never stored, so the pairing key alone cannot open a
+// recorded connection later.
 package secure
 
 import (
 	"context"
+	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha512"
@@ -19,6 +24,7 @@ import (
 	"slices"
 	"sync"
 
+	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/nacl/secretbox"
 )
 
@@ -29,11 +35,21 @@ const (
 	MaxMessage = 512 << 10
 	// MaxFrame is the largest sealed message seen by a Link.
 	MaxFrame = MaxMessage + secretbox.Overhead
-
-	randomSize = 32
-	toPhone    = "glide/1 pc to phone"
-	toPC       = "glide/1 phone to pc"
 )
+
+// Suite is the way a phone seals messages.
+type Suite int
+
+const (
+	Page Suite = iota // NaCl secretbox
+	App               // ChaCha20-Poly1305
+)
+
+// labels keep the keys of the suites and directions apart.
+var labels = map[Suite]struct{ toPhone, toPC string }{
+	Page: {"glide/2 pc to phone", "glide/2 phone to pc"},
+	App:  {"glide/2 app pc to phone", "glide/2 app phone to pc"},
+}
 
 // ErrTampered means a message was not sealed by the other side in this
 // connection and at this position.
@@ -56,86 +72,146 @@ type Channel struct {
 	out     stream
 }
 
-// streams are both directions of a channel under one pairing key.
+// streams are both directions of a channel under one pairing key and suite.
 type streams struct {
 	key     [KeySize]byte
 	in, out stream
 }
 
 type stream struct {
-	key  [KeySize]byte
+	aead cipher.AEAD
 	next uint64
 }
 
-func (s *stream) nonce() *[24]byte {
-	var nonce [24]byte
-	binary.BigEndian.PutUint64(nonce[16:], s.next)
+func (s *stream) nonce() []byte {
+	nonce := make([]byte, s.aead.NonceSize())
+	binary.BigEndian.PutUint64(nonce[len(nonce)-8:], s.next)
 	s.next++
-	return &nonce
+	return nonce
+}
+
+func (s *stream) seal(message []byte) []byte {
+	return s.aead.Seal(nil, s.nonce(), message, nil)
+}
+
+func (s *stream) open(sealed []byte) ([]byte, error) {
+	message, err := s.aead.Open(nil, s.nonce(), sealed, nil)
+	if err != nil {
+		return nil, ErrTampered
+	}
+	return message, nil
+}
+
+// box is a NaCl secretbox. It has no room for additional data.
+type box [KeySize]byte
+
+func (*box) NonceSize() int { return 24 }
+func (*box) Overhead() int  { return secretbox.Overhead }
+
+func (b *box) Seal(dst, nonce, message, _ []byte) []byte {
+	return secretbox.Seal(dst, message, (*[24]byte)(nonce), (*[KeySize]byte)(b))
+}
+
+func (b *box) Open(dst, nonce, sealed, _ []byte) ([]byte, error) {
+	message, ok := secretbox.Open(dst, sealed, (*[24]byte)(nonce), (*[KeySize]byte)(b))
+	if !ok {
+		return nil, ErrTampered
+	}
+	return message, nil
 }
 
 // Accept opens the PC side of a channel with a phone that holds one of keys.
-// The first message from the phone settles which one, and nothing can be sent
-// before that.
+// The first message from the phone settles which one and how it seals, and
+// nothing can be sent before that.
 func Accept(ctx context.Context, link Link, keys ...[KeySize]byte) (*Channel, error) {
-	ours := make([]byte, randomSize)
-	rand.Read(ours)
-	if err := link.Write(ctx, ours); err != nil {
-		return nil, fmt.Errorf("start channel: %w", err)
-	}
-	theirs, err := readRandom(ctx, link)
+	private, err := sendPublic(ctx, link)
 	if err != nil {
 		return nil, err
 	}
+	theirs, err := readPublic(ctx, link)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := private.ECDH(theirs)
+	if err != nil {
+		return nil, fmt.Errorf("start channel: %w", err)
+	}
+	salt := slices.Concat(private.PublicKey().Bytes(), theirs.Bytes())
 	c := &Channel{link: link}
 	for _, key := range keys {
-		s, err := derive(key, slices.Concat(ours, theirs), toPC, toPhone)
-		if err != nil {
-			return nil, err
+		for suite, label := range labels {
+			s, err := derive(suite, key, shared, salt, label.toPC, label.toPhone)
+			if err != nil {
+				return nil, err
+			}
+			c.trials = append(c.trials, s)
 		}
-		c.trials = append(c.trials, s)
 	}
 	return c, nil
 }
 
-// Dial opens the phone side of a channel. The phone page does the same in
-// JavaScript.
-func Dial(ctx context.Context, link Link, key [KeySize]byte) (*Channel, error) {
-	theirs, err := readRandom(ctx, link)
+// Dial opens the phone side of a channel. The Android app and the phone page do
+// the same.
+func Dial(ctx context.Context, link Link, key [KeySize]byte, suite Suite) (*Channel, error) {
+	theirs, err := readPublic(ctx, link)
 	if err != nil {
 		return nil, err
 	}
-	ours := make([]byte, randomSize)
-	rand.Read(ours)
-	if err := link.Write(ctx, ours); err != nil {
+	private, err := sendPublic(ctx, link)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := private.ECDH(theirs)
+	if err != nil {
 		return nil, fmt.Errorf("start channel: %w", err)
 	}
-	s, err := derive(key, slices.Concat(theirs, ours), toPhone, toPC)
+	salt := slices.Concat(theirs.Bytes(), private.PublicKey().Bytes())
+	s, err := derive(suite, key, shared, salt, labels[suite].toPhone, labels[suite].toPC)
 	if err != nil {
 		return nil, err
 	}
 	return &Channel{link: link, key: key, in: s.in, out: s.out}, nil
 }
 
-func readRandom(ctx context.Context, link Link) ([]byte, error) {
-	random, err := link.Read(ctx)
+// sendPublic makes a key pair for one connection and sends the public half.
+func sendPublic(ctx context.Context, link Link) (*ecdh.PrivateKey, error) {
+	private, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("start channel: %w", err)
 	}
-	if len(random) != randomSize {
-		return nil, fmt.Errorf("start channel: got %d random bytes, want %d", len(random), randomSize)
+	if err := link.Write(ctx, private.PublicKey().Bytes()); err != nil {
+		return nil, fmt.Errorf("start channel: %w", err)
 	}
-	return random, nil
+	return private, nil
 }
 
-func derive(key [KeySize]byte, salt []byte, in, out string) (streams, error) {
+func readPublic(ctx context.Context, link Link) (*ecdh.PublicKey, error) {
+	message, err := link.Read(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("start channel: %w", err)
+	}
+	public, err := ecdh.X25519().NewPublicKey(message)
+	if err != nil {
+		return nil, fmt.Errorf("start channel: %w", err)
+	}
+	return public, nil
+}
+
+func derive(suite Suite, key [KeySize]byte, shared, salt []byte, in, out string) (streams, error) {
+	secret := slices.Concat(key[:], shared)
 	both := streams{key: key}
 	for direction, s := range map[string]*stream{in: &both.in, out: &both.out} {
-		derived, err := hkdf.Key(sha512.New, key[:], salt, direction, KeySize)
+		derived, err := hkdf.Key(sha512.New, secret, salt, direction, KeySize)
 		if err != nil {
 			return streams{}, fmt.Errorf("derive channel key: %w", err)
 		}
-		copy(s.key[:], derived)
+		if suite == Page {
+			s.aead = (*box)(derived)
+			continue
+		}
+		if s.aead, err = chacha20poly1305.New(derived); err != nil {
+			return streams{}, fmt.Errorf("derive channel key: %w", err)
+		}
 	}
 	return both, nil
 }
@@ -153,7 +229,7 @@ func (c *Channel) Send(ctx context.Context, message []byte) error {
 	if c.trials != nil {
 		return errors.New("nothing can be sent before the phone's first message")
 	}
-	return c.link.Write(ctx, secretbox.Seal(nil, message, c.out.nonce(), &c.out.key))
+	return c.link.Write(ctx, c.out.seal(message))
 }
 
 // Receive reads the next message and opens it.
@@ -165,17 +241,13 @@ func (c *Channel) Receive(ctx context.Context) ([]byte, error) {
 	if c.trials != nil {
 		return c.settle(sealed)
 	}
-	message, ok := secretbox.Open(nil, sealed, c.in.nonce(), &c.in.key)
-	if !ok {
-		return nil, ErrTampered
-	}
-	return message, nil
+	return c.in.open(sealed)
 }
 
-// settle opens the first message and keeps the key that fits.
+// settle opens the first message and keeps the key and suite that fit.
 func (c *Channel) settle(sealed []byte) ([]byte, error) {
 	for _, s := range c.trials {
-		if message, ok := secretbox.Open(nil, sealed, s.in.nonce(), &s.in.key); ok {
+		if message, err := s.in.open(sealed); err == nil {
 			c.sending.Lock()
 			defer c.sending.Unlock()
 			c.trials, c.key, c.in, c.out = nil, s.key, s.in, s.out

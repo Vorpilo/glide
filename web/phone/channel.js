@@ -1,9 +1,8 @@
 // The phone side of the encrypted connection. It matches internal/secure:
-// HKDF-SHA512 turns the key from the QR code and fresh random bytes into two
+// HKDF-SHA512 turns the key from the QR code and a fresh X25519 secret into two
 // one-time keys, and every message is a NaCl secretbox with its own number.
 const { nacl } = globalThis;
 
-const randomSize = 32;
 const text = new TextEncoder();
 
 export function concat(...parts) {
@@ -30,9 +29,38 @@ export function hkdf(key, salt, info) {
   return hmac(hmac(salt, key), concat(text.encode(info), Uint8Array.of(1))).slice(0, nacl.secretbox.keyLength);
 }
 
+// Crew shares the encryption out to a few workers. One core alone is slower
+// than good Wi-Fi.
+class Crew {
+  #next = 0;
+  #workers = Array.from({ length: Math.min(Math.max((navigator.hardwareConcurrency ?? 2) - 1, 1), 4) }, () => {
+    const worker = new Worker('worker.js');
+    const waiting = [];
+    worker.addEventListener('message', ({ data }) => waiting.shift().resolve(data));
+    worker.addEventListener('error', ({ message }) => {
+      for (const { reject } of waiting.splice(0)) reject(new Error(message));
+    });
+    return { worker, waiting };
+  });
+
+  // Takes over the buffer of bytes.
+  run(open, bytes, nonce, key) {
+    const { worker, waiting } = this.#workers[this.#next++ % this.#workers.length];
+    const { promise, resolve, reject } = Promise.withResolvers();
+    waiting.push({ resolve, reject });
+    worker.postMessage({ open, bytes, nonce, key }, [bytes.buffer]);
+    return promise;
+  }
+}
+
+const crew = new Crew();
+
+// Stream is one direction of a channel. Messages are worked on side by side
+// but leave it in the order they came in.
 class Stream {
   #key;
   #next = 0n;
+  #turn = Promise.resolve();
 
   constructor(key) {
     this.#key = key;
@@ -44,12 +72,16 @@ class Stream {
     return nonce;
   }
 
-  seal(message) {
-    return nacl.secretbox(message, this.#nonce(), this.#key);
+  // Seals or opens bytes and hands the result to use, or null if it was
+  // tampered with. failed(error) hears about anything that goes wrong.
+  pass(open, bytes, use, failed) {
+    const work = crew.run(open, bytes, this.#nonce(), this.#key);
+    this.#turn = Promise.all([work, this.#turn]).then(([result]) => use(result)).catch(failed);
   }
 
-  open(sealed) {
-    return nacl.secretbox.open(sealed, this.#nonce(), this.#key);
+  // Resolves once everything passed in so far is through.
+  get idle() {
+    return this.#turn;
   }
 }
 
@@ -62,6 +94,7 @@ export class Channel {
   #in;
   #out;
   #heard = false;
+  #broken = false;
   #events;
 
   constructor(url, key, events) {
@@ -70,28 +103,41 @@ export class Channel {
     this.#socket = new WebSocket(url);
     this.#socket.binaryType = 'arraybuffer';
     this.#socket.addEventListener('message', ({ data }) => this.#receive(new Uint8Array(data)));
-    this.#socket.addEventListener('close', () => events.closed(this.#heard), { once: true });
+    this.#socket.addEventListener('close', () => this.#end(), { once: true });
   }
 
   get isOpen() {
     return this.#out !== undefined && this.#socket.readyState === WebSocket.OPEN;
   }
 
+  // Takes over the buffer of message.
   send(message) {
-    if (this.isOpen) this.#socket.send(this.#out.seal(message));
+    if (!this.isOpen) return;
+    this.#out.pass(false, message, (sealed) => this.isOpen && this.#socket.send(sealed), this.#fail);
   }
 
   close() {
     this.#socket.close();
   }
 
+  #fail = (error) => {
+    this.#broken = true;
+    this.close();
+    reportError(error);
+  };
+
   #receive(bytes) {
     if (!this.#out) {
       this.#start(bytes);
       return;
     }
-    const message = this.#in.open(bytes);
+    this.#in.pass(true, bytes, (message) => this.#hear(message), this.#fail);
+  }
+
+  #hear(message) {
+    if (this.#broken) return;
     if (!message) {
+      this.#broken = true;
       this.close();
       return;
     }
@@ -99,16 +145,23 @@ export class Channel {
     this.#events.received(message);
   }
 
+  // The last messages may still be on their way through the workers.
+  async #end() {
+    await this.#in?.idle;
+    this.#events.closed(this.#heard);
+  }
+
   #start(theirs) {
-    if (theirs.length !== randomSize) {
+    if (theirs.length !== nacl.box.publicKeyLength) {
       this.close();
       return;
     }
-    const ours = nacl.randomBytes(randomSize);
-    this.#socket.send(ours);
-    const salt = concat(theirs, ours);
-    this.#in = new Stream(hkdf(this.#key, salt, 'glide/1 pc to phone'));
-    this.#out = new Stream(hkdf(this.#key, salt, 'glide/1 phone to pc'));
+    const ours = nacl.box.keyPair();
+    this.#socket.send(ours.publicKey);
+    const secret = concat(this.#key, nacl.scalarMult(ours.secretKey, theirs));
+    const salt = concat(theirs, ours.publicKey);
+    this.#in = new Stream(hkdf(secret, salt, 'glide/2 pc to phone'));
+    this.#out = new Stream(hkdf(secret, salt, 'glide/2 phone to pc'));
     this.#events.opened();
   }
 }

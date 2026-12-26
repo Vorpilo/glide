@@ -2,3 +2,5 @@
 *.syso binary
 *.ico binary
 *.png binary
+*.jar binary
+gradlew.bat text eol=crlf

@@ -12,6 +12,7 @@
   </head>
   <body>
     <aside>
+      <img class="logo" src="/shared/logo.svg" alt="" width="32" height="32" />
       <section id="pair">
         <p id="away" class="hint" hidden></p>
         <h1>Connect your phone</h1>
@@ -21,7 +22,7 @@
         </div>
         <ol>
           <li>Put the phone on the same Wi-Fi as this PC.</li>
-          <li>Scan the code with the phone's camera.</li>
+          <li>Scan the code with the Glide app or the camera.</li>
           <li id="pinStep">Type this PIN on the phone.</li>
         </ol>
         <div id="pin" role="img"></div>
@@ -29,7 +30,7 @@
           Network
           <select></select>
         </label>
-        <button type="button" id="help" class="quiet">Page does not open on the phone?</button>
+        <button type="button" id="help" class="quiet"><span>Phone does not connect?</span></button>
       </section>
 
       <section id="ask" hidden>
@@ -41,30 +42,35 @@
         <h1><span id="guest"></span> wants to connect</h1>
         <p>Allow it only if this is your phone.</p>
         <div class="choices">
-          <button type="button" id="allow" class="main">Allow</button>
-          <button type="button" id="deny">Turn away</button>
+          <button type="button" id="allow" class="main"><span>Allow</span></button>
+          <button type="button" id="deny"><span>Turn away</span></button>
         </div>
       </section>
 
-      <section id="phone" hidden>
-        <svg class="handset" viewBox="0 0 90 150" aria-hidden="true">
-          <rect x="4" y="4" width="82" height="142" rx="16" />
-          <path d="M36 16h18" />
-          <path class="tick" d="m28 78 12 12 23-26" />
-        </svg>
-        <h1 id="phoneName"></h1>
-        <p>Connected. Anything you send shows up on both screens.</p>
-        <button type="button" id="disconnect" data-icon="power" title="Disconnect">Disconnect</button>
-      </section>
-
       <nav>
-        <button type="button" id="openFolder" data-icon="folder" title="Received files">Received files</button>
-        <button type="button" id="openSettings" data-icon="gear" title="Settings">Settings</button>
-        <button type="button" id="openAbout" data-icon="info" title="About">About</button>
+        <button type="button" id="openFolder" data-icon="folder" title="Received files"><span>Files</span></button>
+        <button type="button" id="openSettings" data-icon="gear" title="Settings"><span>Settings</span></button>
+        <button type="button" id="openAbout" data-icon="info" title="About"><span>About</span></button>
       </nav>
     </aside>
 
     <main data-file-drop-target>
+      <header id="bar" hidden>
+        <svg class="handset" viewBox="0 0 90 150" aria-hidden="true">
+          <rect x="4" y="4" width="82" height="142" rx="16" />
+          <path d="M36 16h18" />
+        </svg>
+        <div id="phone" hidden>
+          <h1 id="phoneName"></h1>
+          <p class="online">Connected</p>
+        </div>
+        <div id="nobody">
+          <h1>No phone connected</h1>
+          <p>Unfinished files wait here.</p>
+        </div>
+        <button type="button" id="clear" data-icon="sweep" title="Clear finished" hidden><span>Clear finished</span></button>
+        <button type="button" id="disconnect" data-icon="power" title="Disconnect" hidden><span>Disconnect</span></button>
+      </header>
       <div id="empty" class="empty">
         <svg viewBox="0 0 300 150" aria-hidden="true">
           <path class="outline" d="M12 44h98v64H12zM44 128h34M61 108v20" />
@@ -78,7 +84,6 @@
       </div>
       <ul id="feed" class="feed" hidden></ul>
       <div class="bottom">
-        <button type="button" id="clear" class="small" data-icon="sweep" hidden>Clear finished</button>
         <form id="composer" class="composer">
           <button type="button" id="attach" data-icon="attach" aria-label="Send files" title="Send files"></button>
           <textarea rows="1" placeholder="Write to your phone" aria-label="Message" dir="auto"></textarea>
@@ -97,7 +102,7 @@
           <b>Save files from the phone in</b>
           <p id="saveFolder" class="path"></p>
         </div>
-        <button type="button" id="pickFolder" class="small">Change</button>
+        <button type="button" id="pickFolder" class="small"><span>Change</span></button>
       </div>
       <label class="setting">
         <span><b>Theme</b><small>Colours of this window.</small></span>
@@ -117,27 +122,35 @@
       </label>
       <div class="setting">
         <span><b>New code</b><small>Disconnects the phone and makes a new QR code and PIN.</small></span>
-        <button type="button" id="newCode" class="small">New code</button>
+        <button type="button" id="newCode" class="small"><span>New code</span></button>
       </div>
-      <form method="dialog"><button class="main">Done</button></form>
+      <form method="dialog"><button class="main"><span>Done</span></button></form>
     </dialog>
 
     <dialog id="helpBox">
-      <h2>Page does not open on the phone?</h2>
+      <h2>Phone does not connect?</h2>
       <ul>
-        <li>Check that the phone uses Wi-Fi, not mobile data, and the same network as this PC.</li>
+        <li>
+          Check that the phone uses Wi-Fi, not mobile data, and the same network as this PC. If there is a Network list
+          under the code, choose that network there.
+        </li>
+        <li>Scan the code that is on the screen now. Each code works for one phone only.</li>
+        <li>If the phone asks about the camera or nearby devices, allow it.</li>
+        <li>Turn off any VPN on the phone and on this PC, then try again.</li>
         <li>
           If Windows asked about Glide and the network, choose <b>Allow</b>. To change it later, search Windows for
-          "Allow an app through Windows Firewall" and tick both boxes next to Glide.
+          "Allow an app through Windows Firewall", choose <b>Change settings</b> and tick all boxes next to Glide.
         </li>
         <li>
           Guest, office and school Wi-Fi often keeps devices apart. Turn on the phone's hotspot, connect this PC to it
           and scan the new code.
         </li>
       </ul>
-      <p>You can also type this address in Chrome to test the connection:</p>
-      <p id="address" class="path"></p>
-      <form method="dialog"><button class="main">Done</button></form>
+      <div id="test">
+        <p>To test the connection, type this address in Chrome on the phone. If a Glide page opens, you only need to scan the code.</p>
+        <p id="address" class="path"></p>
+      </div>
+      <form method="dialog"><button class="main"><span>Done</span></button></form>
     </dialog>
 
     <dialog id="about">
@@ -155,20 +168,29 @@
         License, version 3 only, as published by the Free Software Foundation.
       </p>
       <div class="choices">
-        <button type="button" class="small" data-text="/license.txt">View licence</button>
-        <button type="button" class="small" data-text="/third-party.txt">Third-party licences</button>
-        <button type="button" class="small" id="source">Source code</button>
+        <button type="button" class="small" data-text="/license.txt"><span>View licence</span></button>
+        <button type="button" class="small" data-text="/third-party.txt"><span>Third-party licences</span></button>
+        <button type="button" class="small" id="source"><span>Source code</span></button>
       </div>
       <pre id="legal" tabindex="0" hidden></pre>
-      <form method="dialog"><button class="main">Done</button></form>
+      <form method="dialog"><button class="main"><span>Done</span></button></form>
     </dialog>
 
     <dialog id="closing">
       <h2>A file is still on its way</h2>
       <p>If you close Glide now, it will not arrive.</p>
       <form method="dialog" class="choices">
-        <button class="main">Keep going</button>
-        <button value="quit">Close anyway</button>
+        <button class="main"><span>Keep going</span></button>
+        <button value="quit"><span>Close anyway</span></button>
+      </form>
+    </dialog>
+
+    <dialog id="leaving">
+      <h2>A file is still moving</h2>
+      <p>Wait until it is finished. If you disconnect now, it is cancelled.</p>
+      <form method="dialog" class="choices">
+        <button class="main"><span>Wait</span></button>
+        <button value="disconnect"><span>Disconnect anyway</span></button>
       </form>
     </dialog>
   </body>

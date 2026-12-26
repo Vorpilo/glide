@@ -19,13 +19,12 @@ function idText(bytes) {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-// Uploads sends files to the PC one after another. A file that was cut off
-// goes on from the last byte the PC has.
+// Uploads sends files to the PC one after another. A file that was cut off or
+// held goes on from the last byte the PC has. A held file lets the next one go.
 export class Uploads {
   #link;
   #changed;
   #queue = [];
-  #run = 0;
 
   // link has say(message) and send(bytes). changed(upload) is called when an
   // upload should be drawn again.
@@ -35,10 +34,10 @@ export class Uploads {
   }
 
   add(file) {
-    const upload = { id: newID(), file, done: 0, status: 'queued', time: Date.now() };
+    const upload = { id: newID(), file, done: 0, status: 'queued', time: Date.now(), run: 0 };
     this.#queue.push(upload);
     this.#changed(upload);
-    if (this.#queue.length === 1) this.#announce();
+    this.#advance();
   }
 
   get(id) {
@@ -50,27 +49,57 @@ export class Uploads {
   }
 
   resume() {
-    this.#announce();
+    for (const upload of this.#queue) {
+      if (upload.holding) this.#link.say({ type: 'hold', id: upload.id });
+      else if (upload.asked && upload.status !== 'held') this.#ask(upload);
+    }
+    this.#advance();
   }
 
+  // The connection is gone.
   pause() {
-    this.#run++;
-    const [upload] = this.#queue;
-    if (upload?.status === 'moving') {
+    for (const upload of this.#queue) {
+      this.#halt(upload);
+      if (upload.status !== 'moving') continue;
       upload.status = 'paused';
       this.#changed(upload);
     }
+  }
+
+  // The user wants a file to wait. holding is set until the PC agrees.
+  hold(id) {
+    const upload = this.get(id);
+    if (!upload) return;
+    this.held(id);
+    upload.holding = true;
+    this.#link.say({ type: 'hold', id });
+  }
+
+  // The PC holds a file.
+  held(id) {
+    const upload = this.get(id);
+    this.#halt(upload);
+    upload.holding = false;
+    upload.status = 'held';
+    this.#changed(upload);
+    this.#advance();
+  }
+
+  // The PC no longer holds a file.
+  proceed(id) {
+    const upload = this.get(id);
+    if (upload.status !== 'held' || upload.holding) return;
+    upload.status = 'paused';
+    this.#ask(upload);
   }
 
   // The PC finished, refused or dropped a file, or the user took it back.
   end(id) {
     const at = this.#queue.findIndex((upload) => upload.id === id);
     if (at < 0) return;
-    this.#queue.splice(at, 1);
-    if (at === 0) {
-      this.#run++;
-      this.#announce();
-    }
+    const [upload] = this.#queue.splice(at, 1);
+    this.#halt(upload);
+    this.#advance();
   }
 
   acknowledge(id, offset) {
@@ -81,16 +110,29 @@ export class Uploads {
     this.#changed(upload);
   }
 
-  #announce() {
-    const [upload] = this.#queue;
-    if (upload) this.#link.say({ type: 'send', id: upload.id, name: upload.file.name, size: upload.file.size });
+  // Offers the next file once nothing else is on its way.
+  #advance() {
+    if (this.#queue.some(({ asked, status }) => asked && status !== 'held')) return;
+    const upload = this.#queue.find(({ asked }) => !asked);
+    if (upload) this.#ask(upload);
+  }
+
+  #ask(upload) {
+    upload.asked = true;
+    this.#link.say({ type: 'send', id: upload.id, name: upload.file.name, size: upload.file.size });
+  }
+
+  #halt(upload) {
+    upload.run++;
+    upload.wake?.();
   }
 
   // The PC is ready for a file from this byte on.
   async start(id, offset) {
     const upload = this.get(id);
-    if (!upload) return;
-    const run = ++this.#run;
+    if (!upload || upload.holding) return;
+    this.#halt(upload);
+    const { run } = upload;
     upload.status = 'moving';
     this.acknowledge(id, offset);
     const { file } = upload;
@@ -101,15 +143,16 @@ export class Uploads {
         await new Promise((resolve) => {
           upload.wake = resolve;
         });
+        if (run !== upload.run) return;
       }
       let chunk;
       try {
         chunk = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
       } catch {
-        if (run === this.#run) this.#unreadable(upload);
+        if (run === upload.run) this.#unreadable(upload);
         return;
       }
-      if (run !== this.#run) return;
+      if (run !== upload.run) return;
       position.setBigUint64(17, BigInt(offset));
       this.#link.send(concat(head, chunk));
       offset += chunk.length;
@@ -125,8 +168,9 @@ export class Uploads {
   }
 }
 
-// Downloads collects files from the PC. Full parts become blobs, which the
-// browser can keep on disk instead of in memory.
+// Downloads collects files from the PC one after another. A held file lets the
+// next one go. Full parts become blobs, which the browser can keep on disk
+// instead of in memory.
 export class Downloads {
   #link;
   #changed;
@@ -149,26 +193,55 @@ export class Downloads {
 
   start({ id, name, size }) {
     if (this.#files.has(id)) return;
-    this.#files.set(id, { id, name, size, done: 0, acked: 0, blobs: [], chunks: [], held: 0, status: 'moving' });
-    this.#ask(id);
+    this.#files.set(id, { id, name, size, done: 0, acked: 0, blobs: [], chunks: [], held: 0, status: 'queued' });
+    this.#changed(this.#files.get(id));
+    this.#advance();
   }
 
   resume() {
     for (const [id, file] of this.#files) {
-      file.status = 'moving';
-      this.#ask(id);
+      if (file.holding) this.#link.say({ type: 'hold', id });
+      else if (file.status === 'paused') this.#ask(id);
     }
+    this.#advance();
   }
 
   pause() {
     for (const file of this.#files.values()) {
+      if (file.status !== 'moving') continue;
       file.status = 'paused';
       this.#changed(file);
     }
   }
 
+  // The user wants a file to wait. holding is set until the PC agrees.
+  hold(id) {
+    const file = this.#files.get(id);
+    if (!file) return;
+    this.held(id);
+    file.holding = true;
+    this.#link.say({ type: 'hold', id });
+  }
+
+  // The PC holds a file.
+  held(id) {
+    const file = this.#files.get(id);
+    file.holding = false;
+    file.status = 'held';
+    file.acked = file.done;
+    this.#link.say({ type: 'got', id, offset: file.done });
+    this.#changed(file);
+    this.#advance();
+  }
+
+  // The PC no longer holds a file.
+  proceed(id) {
+    const file = this.#files.get(id);
+    if (file.status === 'held' && !file.holding) this.#ask(id);
+  }
+
   end(id) {
-    this.#files.delete(id);
+    if (this.#files.delete(id)) this.#advance();
   }
 
   receive(frame) {
@@ -182,7 +255,7 @@ export class Downloads {
     file.held += chunk.length;
     file.done += chunk.length;
     if (file.held >= blobEvery) this.#pack(file);
-    if (file.done - file.acked >= ackEvery) {
+    if (file.done - file.acked >= ackEvery || file.status === 'held') {
       file.acked = file.done;
       this.#link.say({ type: 'got', id, offset: file.done });
     }
@@ -190,8 +263,17 @@ export class Downloads {
     this.#check(file);
   }
 
+  // Asks for the next file once nothing else is on its way.
+  #advance() {
+    const files = [...this.#files.values()];
+    if (files.some(({ status }) => status === 'moving' || status === 'paused')) return;
+    const file = files.find(({ status }) => status === 'queued');
+    if (file) this.#ask(file.id);
+  }
+
   #ask(id) {
     const file = this.#files.get(id);
+    file.status = 'moving';
     file.acked = file.done;
     this.#link.say({ type: 'fetch', id, offset: file.done });
     this.#changed(file);
@@ -210,5 +292,6 @@ export class Downloads {
     this.#files.delete(file.id);
     this.#link.say({ type: 'saved', id: file.id });
     this.#finished(file, new Blob(file.blobs, { type: 'application/octet-stream' }));
+    this.#advance();
   }
 }

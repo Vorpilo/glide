@@ -79,19 +79,19 @@ func run() error {
 	glide.app = app
 	glide.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:                      "Glide",
-		Width:                      1080,
-		Height:                     740,
+		Width:                      980,
+		Height:                     660,
 		MinWidth:                   400,
 		MinHeight:                  340,
 		EnableFileDrop:             true,
 		DefaultContextMenuDisabled: true,
-		BackgroundColour:           application.NewRGB(52, 35, 166),
+		BackgroundColour:           application.NewRGB(67, 22, 49),
 		Windows: application.WindowsWindow{
 			CustomTheme: application.ThemeSettings{
-				LightModeActive:   titleBar(52, 35, 166),
-				LightModeInactive: titleBar(52, 35, 166),
-				DarkModeActive:    titleBar(52, 35, 166),
-				DarkModeInactive:  titleBar(52, 35, 166),
+				LightModeActive:   titleBar(67, 22, 49),
+				LightModeInactive: titleBar(67, 22, 49),
+				DarkModeActive:    titleBar(67, 22, 49),
+				DarkModeInactive:  titleBar(67, 22, 49),
 			},
 		},
 	})

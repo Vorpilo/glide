@@ -35,22 +35,27 @@ func (h *Hub) accept(c *client, m *fromPhone) error {
 			h.fail(in.item, "The file changed on the phone. Send it again.")
 			return nil
 		}
-		in.item.Status = Moving
-		in.acked = in.progress()
-		h.update(in.item)
-		c.say(idMessage{Type: "next", ID: m.ID, Offset: in.acked})
+		if in.item.Status == Held {
+			c.say(itemMessage{Type: "item", Item: in.item})
+			return nil
+		}
+		h.proceed(c, in)
 		return nil
 	}
 	if known := h.find(m.ID); known != nil {
 		c.say(itemMessage{Type: "item", Item: known})
 		return nil
 	}
-	if m.Size < 0 || len(h.incoming) >= maxIncoming {
+	if m.Size < 0 {
 		return errProtocol
 	}
 
 	item := &Item{ID: m.ID, Kind: File, From: Phone, Status: Moving, Name: cleanName(m.Name), Size: m.Size}
 	h.add(item)
+	if len(h.incoming) >= maxIncoming {
+		h.fail(item, "Too many files are paused. Finish or cancel some first.")
+		return nil
+	}
 	in, err := openIncoming(h.settings.SaveFolder, item)
 	if err != nil {
 		logError("open a file for the phone", err)
@@ -63,6 +68,14 @@ func (h *Hub) accept(c *client, m *fromPhone) error {
 		h.finish(in)
 	}
 	return nil
+}
+
+// proceed asks the phone for the rest of a file.
+func (h *Hub) proceed(c *client, in *incoming) {
+	in.acked = in.progress()
+	in.item.Status, in.item.Done = Moving, in.acked
+	c.say(idMessage{Type: "next", ID: in.item.ID, Offset: in.acked})
+	h.update(in.item)
 }
 
 // store writes one chunk from the phone to disk.
@@ -92,7 +105,7 @@ func (h *Hub) store(c *client, frame []byte) error {
 	}
 	in.item.Done = received
 	h.touch(in.item)
-	if received-in.acked >= ackEvery || received == in.size {
+	if received-in.acked >= ackEvery || received == in.size || in.item.Status == Held {
 		in.acked = received
 		c.say(idMessage{Type: "ack", ID: id, Offset: received})
 	}
@@ -125,7 +138,7 @@ func (h *Hub) fetch(ctx context.Context, helpers *sync.WaitGroup, c *client, ite
 	if item.From != PC || item.Kind != File || offset < 0 || offset > item.Size {
 		return errProtocol
 	}
-	if item.Status == Stopped {
+	if item.Status == Stopped || item.Status == Held {
 		c.say(itemMessage{Type: "item", Item: item})
 		return nil
 	}
@@ -200,8 +213,15 @@ func (h *Hub) stream(ctx, streaming context.Context, c *client, out *outgoing, f
 
 // got notes how much of a file the phone holds.
 func (h *Hub) got(item *Item, offset int64) {
+	if offset < item.Done || offset > item.Size {
+		return
+	}
 	out := h.outgoing[item.ID]
-	if out == nil || offset < out.acked.Load() || offset > item.Size {
+	if out == nil {
+		if item.From == PC && item.Status == Held {
+			item.Done = offset
+			h.touch(item)
+		}
 		return
 	}
 	out.acked.Store(offset)
@@ -214,33 +234,70 @@ func (h *Hub) got(item *Item, offset int64) {
 }
 
 func (h *Hub) saved(item *Item) {
-	out := h.outgoing[item.ID]
-	if out == nil {
+	// It may have been paused while its last bytes were on their way.
+	if item.From != PC || !item.active() {
 		return
 	}
-	out.stop()
-	delete(h.outgoing, item.ID)
+	h.halt(item)
 	item.Status, item.Done = Done, item.Size
 	h.update(item)
 }
 
-// stop ends a file that is moving or paused and leaves it with status. A file
-// whose last byte is already here is past stopping.
-func (h *Hub) stop(item *Item, status Status) {
-	if !item.active() {
-		return
-	}
-	if item.From == Phone {
-		in := h.incoming[item.ID]
-		if in == nil {
-			return
-		}
-		h.discard(in)
-	} else if out := h.outgoing[item.ID]; out != nil {
+// halt stops sending a file to the phone.
+func (h *Hub) halt(item *Item) {
+	if out := h.outgoing[item.ID]; out != nil {
 		out.stop()
 		delete(h.outgoing, item.ID)
 	}
-	item.Status, item.Done = status, 0
+}
+
+// arrived reports whether every byte of a file from the phone is here, so that
+// it can only be finished.
+func (h *Hub) arrived(item *Item) bool {
+	return item.From == Phone && h.incoming[item.ID] == nil
+}
+
+// hold pauses a file. Bytes that are already on their way still count.
+func (h *Hub) hold(item *Item) {
+	if !item.active() || item.Status == Held || h.arrived(item) {
+		return
+	}
+	h.halt(item)
+	item.Status = Held
+	h.update(item)
+	if in := h.incoming[item.ID]; in != nil && h.phone != nil {
+		in.acked = in.progress()
+		h.phone.say(idMessage{Type: "ack", ID: item.ID, Offset: in.acked})
+	}
+}
+
+// resume lets a held file go on, or wait for the phone if that is away.
+func (h *Hub) resume(item *Item) {
+	if item.Status != Held || h.arrived(item) {
+		return
+	}
+	if in := h.incoming[item.ID]; in != nil && h.phone != nil {
+		h.proceed(h.phone, in)
+		return
+	}
+	item.Status = Paused
+	h.update(item)
+	if h.phone != nil {
+		h.phone.say(idMessage{Type: "resume", ID: item.ID})
+	}
+}
+
+// stop cancels an unfinished file. One whose last byte is already here is past
+// stopping.
+func (h *Hub) stop(item *Item) {
+	if item.finished() || h.arrived(item) {
+		return
+	}
+	if in := h.incoming[item.ID]; in != nil {
+		h.discard(in)
+	}
+	h.halt(item)
+	item.Status, item.Done = Stopped, 0
 	h.update(item)
 }
 
@@ -248,10 +305,7 @@ func (h *Hub) fail(item *Item, reason string) {
 	if in := h.incoming[item.ID]; in != nil {
 		h.discard(in)
 	}
-	if out := h.outgoing[item.ID]; out != nil {
-		out.stop()
-		delete(h.outgoing, item.ID)
-	}
+	h.halt(item)
 	item.Status, item.Error = Failed, reason
 	h.update(item)
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#3423a6" />
+    <meta name="theme-color" content="#431631" />
     <title>Glide</title>
     <link rel="icon" href="/shared/logo.svg" />
     <script src="/shared/theme.js"></script>
@@ -36,7 +36,7 @@
           aria-label="PIN shown on the PC"
         />
       </form>
-      <button type="button" id="again" class="main" data-icon="retry" hidden>Try again</button>
+      <button type="button" id="again" class="main" data-icon="retry" hidden><span>Try again</span></button>
     </main>
 
     <main id="room" hidden>
@@ -53,6 +53,11 @@
       </div>
       <ul id="feed" class="feed" hidden></ul>
       <p id="keepOpen" hidden>Keep this page open until the files have arrived.</p>
+      <div id="undo" role="status" hidden>
+        <span>Removed from the list</span>
+        <button type="button" class="small" data-icon="undo"><span>Undo</span></button>
+      </div>
+      <button type="button" id="clear" class="small" data-icon="sweep" hidden><span>Clear finished</span></button>
       <form id="composer" class="composer">
         <button type="button" popovertarget="choose" data-icon="pin" aria-label="Attach files"></button>
         <textarea rows="1" placeholder="Write to your PC" aria-label="Message" dir="auto" autocapitalize="sentences"></textarea>
@@ -60,10 +65,10 @@
       </form>
       <div id="choose" popover>
         <h2>What do you want to send?</h2>
-        <button type="button" data-icon="photo" data-accept="image/*">Photos</button>
-        <button type="button" data-icon="video" data-accept="video/*">Videos</button>
-        <button type="button" data-icon="paper" data-accept="">Documents</button>
-        <button type="button" data-icon="music" data-accept="audio/*">Audio</button>
+        <button type="button" data-icon="photo" data-accept="image/*"><span>Photos</span></button>
+        <button type="button" data-icon="video" data-accept="video/*"><span>Videos</span></button>
+        <button type="button" data-icon="paper" data-accept=""><span>Documents</span></button>
+        <button type="button" data-icon="music" data-accept="audio/*"><span>Audio</span></button>
         <p>To choose several, hold the first one, then tap the others.</p>
       </div>
       <input type="file" id="pick" multiple hidden />
@@ -82,7 +87,7 @@
       <p>Free software under the GNU General Public License, version 3 only, with no warranty.</p>
       <p><a href="/license.txt" target="_blank" rel="noreferrer">View licence</a></p>
       <p><a href="/third-party.txt" target="_blank" rel="noreferrer">Third-party licences</a></p>
-      <form method="dialog"><button class="main">Done</button></form>
+      <form method="dialog"><button class="main"><span>Done</span></button></form>
     </dialog>
   </body>
 </html>

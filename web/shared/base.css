@@ -1,38 +1,50 @@
 :root {
   color-scheme: light;
-  --page: #f1eeff;
-  --surface: #ffffff;
-  --ink: #1c1440;
-  --soft: #57507a;
-  --line: #d8d1f7;
-  --brand: #4a2cc0;
-  --brand-glow: linear-gradient(165deg, #3423a6, #5a2bcb 50%, #8126cc);
-  --mine: linear-gradient(135deg, #4636d0, #8d2fd8);
-  --link: #5230c9;
-  --sun: #ffc21a;
-  --sun-ink: #2b1f00;
-  --focus: #5230c9;
+  --page: #efd8ea;
+  --water: linear-gradient(160deg, #f5e4f1, #eacee7 55%, #f2d6df);
+  --surface: #fbf1f8;
+  --ink: #2a0f1f;
+  --soft: #654656;
+  --line: #dcbfd2;
+  --panel: linear-gradient(165deg, #431631, #5f1a3a 50%, #57201c);
+  --mine: linear-gradient(135deg, #7d2f78, #8a2748);
+  --link: #85358f;
+  --accent: #d591e1;
+  --bar: #85358f;
+  --accent-over: #b766c7;
+  --accent-down: #c77fd5;
+  --accent-ink: #2a0d30;
+  --focus: #85358f;
   --good: #0a7040;
   --bad: #b8281f;
-  --shadow: 0 1px 2px rgb(38 20 110 / 10%), 0 8px 22px rgb(70 40 170 / 13%);
-  --round: 18px;
+  --shadow: 0 1px 2px rgb(70 15 45 / 10%), 0 6px 18px rgb(90 20 60 / 11%);
+  --round: 10px;
+  --corner: 6px;
+  --button: 44px;
+  --button-small: 36px;
+  --icon: 20px;
+  --icon-small: 18px;
+  --tile: 48px;
   font: 400 1rem/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --page: #0b0719;
-  --surface: #1d163b;
-  --ink: #f4f0ff;
-  --soft: #b8aede;
-  --line: #392d69;
-  --brand: #2a1b7a;
-  --brand-glow: linear-gradient(165deg, #1c1263, #3b1b8f 50%, #691da8);
-  --mine: linear-gradient(135deg, #4030bd, #7e28c6);
-  --link: #bda9ff;
-  --focus: #ffc21a;
-  --good: #58f0a0;
-  --bad: #ff9d92;
+  --page: #1f0f15;
+  --water: none;
+  --surface: #372129;
+  --ink: #ffffff;
+  --soft: #cbb6bd;
+  --line: #573b46;
+  --panel: linear-gradient(165deg, #431631, #44152a 50%, #371211);
+  --mine: linear-gradient(135deg, #65285f, #702140);
+  --link: #d591e1;
+  --bar: #d591e1;
+  --accent-over: #ecb6f2;
+  --accent-down: #c07fcc;
+  --focus: #ffffff;
+  --good: #a5e39b;
+  --bad: #ffa39a;
   --shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 8px 22px rgb(0 0 0 / 30%);
 }
 
@@ -48,7 +60,7 @@ body {
   margin: 0;
   height: 100dvh;
   overflow: hidden;
-  background: var(--page);
+  background: var(--water) var(--page);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
 }
@@ -88,8 +100,8 @@ select {
 }
 
 .icon {
-  width: 1.25em;
-  height: 1.25em;
+  width: var(--icon);
+  height: var(--icon);
   flex: none;
   fill: none;
   stroke: currentcolor;
@@ -103,41 +115,62 @@ button {
   align-items: center;
   justify-content: center;
   gap: 0.5em;
-  min-height: 44px;
+  min-height: var(--button);
   padding: 0 1.1em;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--link) 12%, transparent);
-  color: var(--link);
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+  border-radius: var(--corner);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, scale 0.15s;
+  transition: background 0.12s;
 
   &:hover:enabled {
-    background: color-mix(in srgb, var(--link) 20%, transparent);
+    background: color-mix(in srgb, var(--ink) 15%, transparent);
   }
 
   &:active:enabled {
-    scale: 0.97;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
   }
 
   &.main {
-    background: var(--sun);
-    color: var(--sun-ink);
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-ink);
 
     &:hover:enabled {
-      background: color-mix(in srgb, var(--sun) 88%, #000);
+      background: var(--accent-over);
+    }
+
+    &:active:enabled {
+      background: var(--accent-down);
     }
   }
 
   &.small {
-    min-height: 36px;
+    min-height: var(--button-small);
     padding: 0 0.9em;
     font-size: 0.875rem;
   }
 
+  /* Centres the letters themselves, without the font's uneven space. */
+  & span {
+    text-box: trim-both cap alphabetic;
+  }
+
+  /* Icons have empty edges, which make a label look pushed aside. */
+  & .icon:not(:only-child) {
+    margin-inline-start: -0.1em;
+  }
+
+  &.small .icon {
+    width: var(--icon-small);
+    height: var(--icon-small);
+  }
+
   &:disabled,
   &.main:disabled {
+    border-color: transparent;
     background: color-mix(in srgb, var(--soft) 16%, transparent);
     color: var(--soft);
     cursor: default;
@@ -174,29 +207,23 @@ button {
   &.mine {
     align-self: flex-end;
     --ink: #ffffff;
-    --soft: #f0eaff;
+    --soft: #f7e6f0;
     --link: #ffffff;
-    --focus: #ffc21a;
-    --good: #d0ffe3;
+    --bar: #d591e1;
+    --accent-over: #ecb6f2;
+    --accent-down: #c07fcc;
+    --focus: #ffffff;
+    --good: #d3ffcb;
     --bad: #ffe1dd;
     background: var(--mine);
     color: var(--ink);
-    border-bottom-right-radius: 5px;
-
-    & .buttons button {
-      background: rgb(0 0 0 / 20%);
-
-      &:hover:enabled {
-        background: rgb(0 0 0 / 32%);
-      }
-    }
-
+    border-bottom-right-radius: 3px;
     --from: 28px;
   }
 
   &.theirs {
     align-self: flex-start;
-    border-bottom-left-radius: 5px;
+    border-bottom-left-radius: 3px;
     --from: -28px;
   }
 
@@ -231,9 +258,9 @@ button {
   grid-row: span 3;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 56px;
-  border-radius: 10px 18px 10px 10px;
+  width: var(--tile);
+  height: calc(var(--tile) * 7 / 6);
+  border-radius: 6px 13px 6px 6px;
   background: #4d6470;
   color: #fff;
   font-size: 0.75rem;
@@ -292,16 +319,21 @@ button {
   &:empty {
     display: none;
   }
+
+  /* Wide enough for Resume and Copied, so nothing moves when a label changes. */
+  & button {
+    min-width: 7.2em;
+  }
 }
 
 progress {
   appearance: none;
   width: 100%;
-  height: 8px;
+  height: 6px;
   margin-top: 6px;
   border: 0;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--soft) 25%, transparent);
+  background: color-mix(in srgb, var(--soft) 40%, transparent);
   overflow: hidden;
 
   &::-webkit-progress-bar {
@@ -310,7 +342,7 @@ progress {
 
   &::-webkit-progress-value {
     border-radius: 99px;
-    background: var(--sun);
+    background: var(--bar);
     transition: width 0.2s linear;
   }
 }
@@ -320,22 +352,22 @@ progress {
   align-items: flex-end;
   gap: 8px;
   padding: 8px;
-  border-radius: 28px;
+  border-radius: var(--round);
   background: var(--surface);
   box-shadow: var(--shadow);
 
   & button {
     flex: none;
-    width: 44px;
+    width: var(--button);
     padding: 0;
   }
 
   & textarea {
     flex: 1;
     min-width: 0;
-    min-height: 44px;
+    min-height: var(--button);
     max-height: 30dvh;
-    padding: 10px 4px;
+    padding: calc((var(--button) - 24px) / 2) 4px;
     border: 0;
     outline: 0;
     resize: none;
@@ -398,11 +430,11 @@ progress {
 }
 
 .wing {
-  fill: var(--sun);
+  fill: var(--accent);
 }
 
 .fold {
-  fill: #d99a00;
+  fill: #9c4fab;
 }
 
 #toast {
@@ -414,8 +446,8 @@ progress {
   max-width: 480px;
   margin-inline: auto;
   padding: 12px 18px;
-  border-radius: 16px;
-  background: #261b52;
+  border-radius: var(--corner);
+  background: #4a2633;
   color: #fff;
   white-space: pre-line;
   box-shadow: 0 8px 30px rgb(0 0 0 / 30%);

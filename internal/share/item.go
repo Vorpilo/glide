@@ -55,9 +55,10 @@ type Status string
 
 // The steps an item can be in.
 const (
-	Ready   Status = "ready" // on the PC, the phone can fetch it
+	Ready   Status = "ready" // on the PC, the phone fetches it when its turn comes
 	Moving  Status = "moving"
 	Paused  Status = "paused" // the phone went away and can carry on
+	Held    Status = "held"   // someone paused it, and it waits until they resume it
 	Done    Status = "done"
 	Failed  Status = "failed"
 	Stopped Status = "stopped"
@@ -75,9 +76,15 @@ type Item struct {
 	Size   int64     `json:"size"`
 	Done   int64     `json:"done"`
 	Error  string    `json:"error,omitzero"`
+	Ask    bool      `json:"ask,omitzero"` // meant for an earlier phone, so this one only saves it on request
 
 	path     string
 	modified time.Time
+	offered  bool // a phone was there to get it
 }
 
-func (i *Item) active() bool { return i.Status == Moving || i.Status == Paused }
+func (i *Item) active() bool {
+	return i.Status == Moving || i.Status == Paused || i.Status == Held
+}
+
+func (i *Item) finished() bool { return !i.active() && i.Status != Ready }

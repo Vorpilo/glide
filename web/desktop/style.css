@@ -1,15 +1,38 @@
+/* Sizes for a mouse and a screen close by, smaller than on the phone. */
+:root {
+  --round: 8px;
+  --button: 34px;
+  --button-small: 28px;
+  --icon: 16px;
+  --icon-small: 14px;
+  --tile: 36px;
+  font-size: 14px;
+}
+
+/* The plum frame holds the code. Once a phone is connected it shrinks to a slim
+   bar, and the sheet with the files gets the room. */
 body {
   display: grid;
-  grid-template-columns: 336px 1fr;
+  grid-template-columns: clamp(300px, 40vw, 600px) 1fr;
+  background: var(--panel);
   user-select: none;
+  transition: grid-template-columns 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+
+  &:has(#phone:not([hidden])) {
+    grid-template-columns: 68px 1fr;
+  }
 }
 
 aside {
-  --focus: #ffc21a;
+  --focus: #ffffff;
+  --ink: #ffffff;
+  --accent-over: #ecb6f2;
+  --accent-down: #c07fcc;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  background: var(--brand-glow);
+  overflow: hidden;
   color: #fff;
 
   & section {
@@ -18,23 +41,25 @@ aside {
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 24px 28px 12px;
+    justify-content: safe center;
+    align-items: center;
+    gap: clamp(10px, 2vh, 22px);
+    padding: 18px 20px 8px;
+
+    & > * {
+      max-width: 100%;
+    }
   }
 
   & h1 {
-    font-size: 1.5rem;
+    text-align: center;
+    font-size: clamp(1.25rem, 2.6vh, 1.75rem);
     overflow-wrap: anywhere;
   }
+}
 
-  & button:not(.main) {
-    background: rgb(255 255 255 / 12%);
-    color: #fff;
-
-    &:hover:enabled {
-      background: rgb(255 255 255 / 20%);
-    }
-  }
+.logo {
+  display: none;
 }
 
 /* The note already says that there is a new code. */
@@ -42,23 +67,24 @@ aside {
   display: none;
 }
 
+/* The code grows with the window, so it is easy to scan from further away. */
 .ticket {
-  align-self: center;
+  --size: clamp(118px, 31vh, 320px);
   display: grid;
   place-items: center;
   flex: none;
-  width: 208px;
-  height: 208px;
-  padding: 16px;
-  border-radius: 24px;
+  width: var(--size);
+  height: var(--size);
+  padding: calc(var(--size) * 0.07);
+  border-radius: 14px;
   background: #fff;
-  color: #1f1547;
+  color: #2a0d1c;
   text-align: center;
 
   & svg {
-    width: 176px;
-    height: 176px;
-    fill: #1f1547;
+    width: 100%;
+    height: 100%;
+    fill: #2a0d1c;
     shape-rendering: crispedges;
   }
 }
@@ -71,19 +97,19 @@ ol {
 
   & li {
     display: grid;
-    grid-template-columns: 24px 1fr;
-    gap: 10px;
+    grid-template-columns: 20px 1fr;
+    gap: 8px;
     counter-increment: step;
-    font-size: 0.9375rem;
+    font-size: 0.9286rem;
 
     &::before {
       content: counter(step);
       display: grid;
       place-items: center;
-      height: 24px;
+      height: 20px;
       border-radius: 50%;
       background: rgb(255 255 255 / 16%);
-      font-size: 0.8125rem;
+      font-size: 0.7857rem;
       font-weight: 700;
     }
   }
@@ -91,17 +117,18 @@ ol {
 
 #pin {
   display: grid;
+  width: 260px;
   grid-template-columns: repeat(3, 1fr) 8px repeat(3, 1fr);
   gap: 6px;
 
   & b {
     display: grid;
     place-items: center;
-    height: 46px;
-    border-radius: 12px;
-    background: var(--sun);
-    color: var(--sun-ink);
-    font-size: 1.5rem;
+    height: 36px;
+    border-radius: var(--corner);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 1.25rem;
     font-variant-numeric: tabular-nums;
 
     &:nth-child(4) {
@@ -112,6 +139,7 @@ ol {
 
 #networks {
   display: flex;
+  width: 300px;
   align-items: center;
   gap: 10px;
   font-size: 0.875rem;
@@ -119,45 +147,59 @@ ol {
   & select {
     flex: 1;
     min-width: 0;
-    height: 36px;
-    padding: 0 10px;
+    height: 30px;
+    padding: 0 8px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--corner);
     background: #fff;
-    color: #1f1547;
+    color: #2a0d1c;
   }
 }
 
 aside button.quiet:not(.main) {
-  align-self: flex-start;
-  min-height: 32px;
+  min-height: 26px;
   padding: 0;
+  border: 0;
   background: none;
   font-size: 0.875rem;
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
 
-  &:hover:enabled {
+  &:is(:hover, :active):enabled {
     background: none;
     text-decoration-thickness: 2px;
   }
 }
 
 .hint {
-  padding: 10px 14px;
-  border-radius: 14px;
+  padding: 8px 12px;
+  border-radius: var(--corner);
   background: rgb(255 255 255 / 12%);
   font-size: 0.875rem;
 }
 
-#ask,
-#phone {
-  justify-content: center;
+#ask {
+  text-align: center;
+}
+
+.online {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+
+  &::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentcolor;
+  }
 }
 
 .handset {
-  width: 104px;
+  width: clamp(52px, 11vh, 96px);
   overflow: visible;
   fill: none;
   stroke: #fff;
@@ -166,16 +208,11 @@ aside button.quiet:not(.main) {
   stroke-linejoin: round;
 
   & text {
-    fill: var(--sun);
+    fill: var(--accent);
     stroke: none;
     font-size: 52px;
     font-weight: 700;
     text-anchor: middle;
-  }
-
-  & .tick {
-    stroke: var(--sun);
-    stroke-width: 8;
   }
 }
 
@@ -185,24 +222,46 @@ aside button.quiet:not(.main) {
   gap: 10px;
 }
 
-#disconnect {
-  align-self: flex-start;
-}
-
 nav {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 12px 28px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px 14px;
 
   & button {
-    min-height: 40px;
+    min-height: 32px;
     padding: 0 0.8em;
     font-size: 0.875rem;
+    white-space: nowrap;
+  }
+}
+
+/* The slim bar beside the files. */
+body:has(#phone:not([hidden])) {
+  & .logo {
+    display: block;
+    flex: none;
+    margin: 14px auto auto;
   }
 
-  & #openFolder {
-    grid-column: span 2;
+  & nav {
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0 14px;
+  }
+
+  & nav button {
+    flex-direction: column;
+    gap: 7px;
+    width: 56px;
+    min-height: 48px;
+    padding: 0;
+    font-size: 0.7857rem;
+  }
+
+  & nav .icon {
+    margin: 0;
   }
 }
 
@@ -212,20 +271,98 @@ main {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  margin: 8px 8px 8px 0;
+  border-radius: 14px;
+  background: var(--water) var(--page);
+  overflow: hidden;
+
+  /* Small planes, phones and files, so a big monitor does not look empty. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--link);
+    mask: url('pattern.svg');
+    opacity: 0.09;
+    pointer-events: none;
+  }
+
+  /* Nothing behind the picture and the words in the middle. */
+  &:has(#empty:not([hidden]))::before {
+    mask: url('pattern.svg'), radial-gradient(closest-side, transparent 230px, #000 400px);
+    mask-composite: intersect;
+  }
+
+  & > * {
+    position: relative;
+  }
 }
 
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+
+  & .handset {
+    flex: none;
+    width: 20px;
+    margin-inline: 4px;
+    stroke: var(--link);
+    stroke-width: 8;
+  }
+
+  & div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  & h1,
+  & p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & h1 {
+    font-size: 1.0714rem;
+  }
+
+  & p {
+    font-size: 0.8571rem;
+    color: var(--soft);
+  }
+
+  & .online {
+    color: var(--good);
+  }
+
+  & button {
+    flex: none;
+    min-height: 32px;
+    padding: 0 0.8em;
+    font-size: 0.875rem;
+  }
+}
+
+/* On a wide monitor the list and the message box stay in the middle. */
 .feed {
-  padding: 24px 28px;
+  gap: 8px;
+  padding: 18px max(20px, (100% - 1100px) / 2);
 }
 
 .bottom {
   display: grid;
   justify-items: center;
-  gap: 8px;
-  padding: 0 24px 20px;
+  gap: 6px;
+  padding: 0 16px 14px;
 
   & .composer {
-    width: 100%;
+    width: min(100%, 1108px);
+    gap: 6px;
+    padding: 5px;
   }
 }
 
@@ -235,7 +372,7 @@ main {
   display: grid;
   place-items: center;
   border: 3px dashed var(--link);
-  border-radius: 28px;
+  border-radius: var(--round);
   background: color-mix(in srgb, var(--page) 88%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -247,11 +384,11 @@ main {
 }
 
 dialog {
-  width: min(540px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  padding: 26px 28px;
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 20px 22px;
   border: 0;
-  border-radius: 26px;
+  border-radius: var(--round);
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
@@ -259,11 +396,11 @@ dialog {
   &[open] {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
 
   &::backdrop {
-    background: rgb(14 8 38 / 60%);
+    background: rgb(20 6 12 / 60%);
   }
 
   & ul {
@@ -282,8 +419,8 @@ dialog {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding-block: 10px;
+  gap: 16px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--line);
 
   & > :first-child {
@@ -311,8 +448,8 @@ dialog {
 [role='switch'] {
   appearance: none;
   flex: none;
-  width: 52px;
-  height: 30px;
+  width: 40px;
+  height: 22px;
   margin: 0;
   border-radius: 99px;
   background: var(--soft);
@@ -322,19 +459,27 @@ dialog {
   &::before {
     content: '';
     display: block;
-    width: 22px;
-    height: 22px;
-    margin: 4px;
+    width: 16px;
+    height: 16px;
+    margin: 3px;
     border-radius: 50%;
     background: var(--surface);
     transition: translate 0.15s;
   }
 
+  &:hover {
+    background: color-mix(in srgb, var(--soft) 80%, var(--ink));
+  }
+
   &:checked {
-    background: var(--good);
+    background: var(--link);
+
+    &:hover {
+      background: color-mix(in srgb, var(--link) 82%, var(--ink));
+    }
 
     &::before {
-      translate: 22px;
+      translate: 18px;
     }
   }
 }
@@ -360,7 +505,7 @@ dialog {
   margin: 0;
   padding: 14px;
   overflow: auto;
-  border-radius: 14px;
+  border-radius: var(--corner);
   background: var(--page);
   font: 0.8125rem/1.5 Consolas, monospace;
   white-space: pre-wrap;
@@ -368,114 +513,72 @@ dialog {
 }
 
 #theme {
-  height: 38px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner);
   background: var(--page);
 }
 
-@media (max-width: 900px) {
-  body {
-    grid-template-columns: 300px 1fr;
+.item {
+  max-width: min(460px, 88%);
+  padding: 9px 11px;
+
+  &.file {
+    column-gap: 10px;
+    width: min(380px, 88%);
   }
 
-  aside section,
-  nav {
-    padding-inline: 20px;
-  }
-
-  .feed {
-    padding-inline: 18px;
-  }
-
-  .bottom {
-    padding-inline: 16px;
+  & time,
+  & .tile {
+    font-size: 0.7857rem;
   }
 }
 
-@media (max-height: 690px) {
+.buttons {
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.empty svg {
+  width: min(clamp(220px, 34vh, 340px), 70%);
+}
+
+#toast {
+  bottom: 70px;
+}
+
+@media (max-height: 590px) {
   aside section {
-    gap: 9px;
-    padding-block: 14px 6px;
-  }
-
-  aside h1 {
-    font-size: 1.25rem;
-  }
-
-  .ticket {
-    width: 148px;
-    height: 148px;
-    padding: 10px;
-    border-radius: 18px;
-
-    & svg {
-      width: 128px;
-      height: 128px;
-    }
+    padding-block: 12px 4px;
   }
 
   ol {
-    gap: 4px;
-
-    & li {
-      font-size: 0.8125rem;
-
-      &::before {
-        height: 22px;
-        width: 22px;
-      }
-    }
+    gap: 3px;
   }
 
   #pin b {
-    height: 38px;
-    font-size: 1.25rem;
+    height: 32px;
   }
 
-  .handset {
-    width: 76px;
-  }
-
-  nav {
-    gap: 6px;
-    padding-block: 8px 12px;
-
-    & button {
-      min-height: 34px;
-    }
-  }
-
+  nav,
   .bottom {
-    padding-bottom: 12px;
+    padding-bottom: 10px;
   }
 }
 
 /* A quarter of the screen: only what is needed to connect. */
-@media (max-height: 530px) {
+@media (max-height: 510px) {
   #pair h1,
   #pair ol,
   #away:not([hidden]) ~ #help,
-  .handset {
+  #ask .handset,
+  body:has(#phone:not([hidden])) .logo {
     display: none;
   }
 
-  nav {
-    grid-template-columns: repeat(3, 1fr);
-
-    & button {
-      font-size: 0;
-    }
-
-    & .icon {
-      width: 18px;
-      height: 18px;
-    }
-
-    & #openFolder {
-      grid-column: auto;
-    }
+  body:has(#phone:not([hidden])) nav {
+    margin-block: auto;
   }
 }
 
@@ -484,80 +587,37 @@ dialog {
     gap: 6px;
     padding-top: 10px;
   }
+}
 
-  .ticket {
-    width: 118px;
-    height: 118px;
-    padding: 8px;
+/* A third of the screen: only the code until a phone is connected. */
+@media (max-width: 619px) {
+  body:not(:has(#phone:not([hidden]))) {
+    grid-template-columns: 1fr;
 
-    & svg {
-      width: 102px;
-      height: 102px;
+    & main {
+      display: none;
     }
+  }
+
+  /* Rows of buttons end at the same edge. */
+  .buttons button {
+    flex: 1 1 auto;
   }
 }
 
-/* A third of the screen: first the code, then the list under a slim bar. */
-@media (max-width: 619px) {
-  body {
-    grid-template: 1fr / 1fr;
-  }
-
-  body:has(#phone[hidden]) main {
-    display: none;
-  }
-
+/* Half of the screen or less: the name needs the room. */
+@media (max-width: 760px) {
   body:has(#phone:not([hidden])) {
-    grid-template-rows: auto 1fr;
+    grid-template-columns: 64px 1fr;
+  }
 
-    & aside {
-      flex-direction: row;
-      align-items: center;
-    }
+  main {
+    margin: 6px 6px 6px 0;
+  }
 
-    & #phone {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 6px 10px 16px;
-
-      & .handset,
-      & p {
-        display: none;
-      }
-
-      & h1 {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 1.0625rem;
-      }
-    }
-
-    & nav {
-      grid-template-columns: repeat(3, 40px);
-      gap: 6px;
-      padding: 10px 12px 10px 0;
-    }
-
-    & #disconnect,
-    & nav button {
-      flex: none;
-      align-self: center;
-      width: 40px;
-      min-height: 40px;
-      padding: 0;
-      font-size: 0;
-    }
-
-    & nav #openFolder {
-      grid-column: auto;
-    }
-
-    & aside .icon {
-      width: 18px;
-      height: 18px;
-    }
+  #bar button {
+    width: 32px;
+    padding: 0;
+    font-size: 0;
   }
 }

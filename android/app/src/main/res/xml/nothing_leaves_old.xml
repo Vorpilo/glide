@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as nothing_leaves.xml, for Android 11 and older. -->
+<full-backup-content>
+    <exclude
+        domain="root"
+        path="." />
+    <exclude
+        domain="sharedpref"
+        path="." />
+</full-backup-content>

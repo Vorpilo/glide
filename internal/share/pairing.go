@@ -119,6 +119,7 @@ func (h *Hub) askApproval(c *client) {
 func (h *Hub) connect(c *client, token string) {
 	if token != h.token {
 		h.dropUnfinished("Another phone was connected")
+		h.offerAgain()
 	}
 	if h.phone != nil {
 		h.phone.leave(stateMoved)
@@ -200,6 +201,21 @@ func (h *Hub) forgetPhone(reason string) {
 	h.touchState()
 }
 
+// offerAgain gets files from the PC ready for a new phone, which has saved none
+// of them. Those that were meant for an earlier phone wait to be asked for.
+func (h *Hub) offerAgain() {
+	for _, item := range h.items {
+		if item.Kind != File || item.From != PC {
+			continue
+		}
+		if item.Status == Done {
+			item.Status, item.Done = Ready, 0
+		}
+		item.Ask, item.offered = item.offered, true
+		h.touch(item)
+	}
+}
+
 // dropUnfinished gives up on files that only the old phone could finish.
 func (h *Hub) dropUnfinished(reason string) {
 	for _, in := range maps.Clone(h.incoming) {
@@ -207,7 +223,9 @@ func (h *Hub) dropUnfinished(reason string) {
 	}
 	for _, item := range h.items {
 		if item.From == PC && item.active() {
-			h.stop(item, Ready)
+			h.halt(item)
+			item.Status, item.Done = Ready, 0
+			h.update(item)
 		}
 	}
 }

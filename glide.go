@@ -207,7 +207,9 @@ func (g *Glide) refreshLink() {
 }
 
 func drawCode(content string) (Code, error) {
-	image, err := qr.Encode(content, qr.M, qr.Auto)
+	// A code on a screen is clean. The lowest correction gives the largest
+	// squares, which a phone can read from further away.
+	image, err := qr.Encode(content, qr.L, qr.Auto)
 	if err != nil {
 		return Code{}, err
 	}
@@ -293,7 +295,13 @@ func (g *Glide) PickFiles() error {
 	return g.hub.SendFiles(paths)
 }
 
-// Stop ends a file that is on its way.
+// Hold pauses a file on both sides.
+func (g *Glide) Hold(id share.ID) { g.hub.Hold(id) }
+
+// Resume lets a paused file go on.
+func (g *Glide) Resume(id share.ID) { g.hub.Resume(id) }
+
+// Stop cancels a file that is on its way.
 func (g *Glide) Stop(id share.ID) { g.hub.Stop(id) }
 
 // Remove takes an item off the list. Files stay where they are.
