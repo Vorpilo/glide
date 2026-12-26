@@ -402,9 +402,14 @@ if (!memory.get('device')) memory.set('device', newID());
 drawIcons();
 composer($('composer'), { enterSends: false, send: sendText });
 
-$('photos').addEventListener('click', () => $('pickPhotos').click());
-$('files').addEventListener('click', () => $('pickFiles').click());
-for (const id of ['pickPhotos', 'pickFiles']) $(id).addEventListener('change', ({ target }) => sendFiles(target));
+for (const choice of document.querySelectorAll('[data-accept]')) {
+  choice.addEventListener('click', () => {
+    $('choose').hidePopover();
+    $('pick').accept = choice.dataset.accept;
+    $('pick').click();
+  });
+}
+$('pick').addEventListener('change', ({ target }) => sendFiles(target));
 $('openAbout').addEventListener('click', () => $('about').showModal());
 $('again').addEventListener('click', () => {
   showGate('connecting');
